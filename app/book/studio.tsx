@@ -27,10 +27,11 @@ import {
 } from "./structure";
 import { BookFace, BookPartsEditor, JacketPreview } from "./parts";
 import template from "../../content/book.json";
-import { createBookPatch, createManuscriptDiff } from "./patch";
+import { createBookPatch, createManuscriptDiff, type BookSnapshot } from "./patch";
 import DiffPanel from "./diff-panel";
 import InlineEditor from "./inline-editor";
-import KoPubStatus from "./kopub-status";
+import { appendCallout, type CalloutKind } from "./callouts";
+import { BookHeading, FontPicker, ManuscriptTools } from "./editor-tools";
 
 import { sizes, fonts, defaults, validSettings, printPresets, matchingPreset,
   ptToPx, pxToPt, mmToPx, pxToMm, displayNumber, type Settings } from "./typography";
@@ -164,6 +165,9 @@ export default function BookStudio() {
   const [saveState, setSaveState] = useState("이 브라우저에 자동 저장");
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState(initialBook.source);
+  const [editorRevision, setEditorRevision] = useState(0);
+  const documentRef = useRef<HTMLDivElement>(null);
+  const focusBox = useRef(false);
   const [showSource, setShowSource] = useState(false);
   const [jump, setJump] = useState("");
   const [scale, setScale] = useState(0.72);
@@ -182,6 +186,8 @@ export default function BookStudio() {
   const fileRef = useRef<HTMLInputElement>(null);
   const coverRef = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSave = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSaved = useRef<{ book: Book; settings: Settings; page: number } | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const parsed = useMemo(
     () => parseBook(book.source, book.format),
@@ -254,21 +260,29 @@ export default function BookStudio() {
       if (timer.current) clearTimeout(timer.current);
     };
   }, []);
+  const saveBook = useCallback((target: Book) => {
+    const snapshot = { book: target, settings, page };
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(snapshot));
+      lastSaved.current = snapshot;
+      setSaveState("이 브라우저에 저장됨");
+      return true;
+    } catch {
+      setSaveState("브라우저 저장 실패 · 책 파일을 내보내 주세요");
+      return false;
+    }
+  }, [settings, page]);
   useEffect(() => {
     if (!ready) return;
+    const saved = lastSaved.current;
+    if (saved?.book === book && saved.settings === settings && saved.page === page) return;
     const id = setTimeout(() => {
-      try {
-        localStorage.setItem(
-          storageKey,
-          JSON.stringify({ book, settings, page }),
-        );
-        setSaveState("이 브라우저에 저장됨");
-      } catch {
-        setSaveState("저장 공간 부족 · 책 파일을 내보내 주세요");
-      }
+      pendingSave.current = null;
+      saveBook(book);
     }, 500);
+    pendingSave.current = id;
     return () => clearTimeout(id);
-  }, [book, settings, page, ready]);
+  }, [book, settings, page, ready, saveBook]);
   useEffect(() => {
     if (!notice) return;
     const id = setTimeout(() => setNotice(""), 4200);
@@ -435,6 +449,33 @@ export default function BookStudio() {
     jacket,
   ]);
 
+  // InlineEditor owns its baseline and caret until an external replacement.
+  // Applying the draft, changing fonts and typing must not reset that session.
+  useEffect(() => {
+    if (!focusBox.current) return;
+    focusBox.current = false;
+    const boxes = documentRef.current?.querySelectorAll<HTMLElement>(".book-callout");
+    const box = boxes?.[boxes.length - 1];
+    const title = box?.querySelector<HTMLElement>("strong [contenteditable]");
+    box?.scrollIntoView({ block: "center", behavior: "instant" });
+    title?.focus({ preventScroll: true });
+    if (title) window.getSelection()?.selectAllChildren(title);
+  }, [editorRevision]);
+
+  function insertCallout(kind: CalloutKind) {
+    const next = appendCallout(draft, book.format, kind);
+    const { tree, error } = parseBook(next, book.format);
+    const last = tree.children?.at(-1);
+    if (error || !(last?.name === "Callout" || last?.type === "markdownCallout")) {
+      toast(error || "원고 끝의 코드 블록이나 인용문 형식을 확인해 주세요.");
+      return;
+    }
+    focusBox.current = true;
+    setDraft((current) => current === draft ? next : appendCallout(current, book.format, kind));
+    setShowSource(true);
+    setEditorRevision((value) => value + 1);
+  }
+
   async function importFile(file?: File) {
     if (!file) return;
     if (file.size > (/\.json$/i.test(file.name) ? 32 : 4) * 1024 * 1024) {
@@ -464,6 +505,7 @@ export default function BookStudio() {
         setBook((b) => ({ ...b, source: text, format }));
         setDraft(text);
       }
+      setEditorRevision((value) => value + 1);
       setPage(0);
       toast(`${file.name} 파일을 불러왔습니다.`);
     } catch (error) {
@@ -497,24 +539,29 @@ export default function BookStudio() {
       toast(result.error);
       return;
     }
+    // Commit before the click handler returns, even if the page reloads immediately.
+    if (pendingSave.current !== null) clearTimeout(pendingSave.current);
+    pendingSave.current = null;
+    const applied = { ...book, source: draft };
+    const saved = saveBook(applied);
+    setBook(applied);
+    const warnings = saved ? [] : ["브라우저에 저장하지 못했습니다."];
+    let sources: BookSnapshot["sources"];
     try {
-      const applied = { ...book, source: draft };
-      const changes = createBookPatch({
-        version: 1,
-        book: applied,
-        settings,
-        sources: readSources(),
-      });
-      setBook(applied);
+      sources = readSources();
+    } catch {
+      // When browser storage is blocked, leave the sources unchanged in the patch.
+      sources = template.sources;
+      warnings.push("책의 재료를 읽을 수 없어 재료 변경분은 패치에서 제외했습니다.");
+    }
+    try {
+      const snapshot = { version: 1, book: applied, settings, sources };
+      const changes = createBookPatch(snapshot);
       setPatch(changes);
-      setManuscriptDiff(
-        createManuscriptDiff({
-          version: 1,
-          book: applied,
-          settings,
-          sources: readSources(),
-        }),
-      );
+      setManuscriptDiff(createManuscriptDiff(snapshot));
+      if (!saved && changes)
+        warnings.push("새로고침하기 전에 다음 화면에서 .patch 파일을 저장하거나 원고를 내보내 주세요.");
+      if (warnings.length) window.alert(warnings.join("\n"));
       setDiffOpen(true);
     } catch (error) {
       toast(
@@ -635,6 +682,7 @@ export default function BookStudio() {
         </Link>
         <button
           className="book-text-button"
+          aria-label="불러오기"
           onClick={() => fileRef.current?.click()}
         >
           <Icon name="upload" />
@@ -724,68 +772,52 @@ export default function BookStudio() {
                 </button>
               </div>
             </div>
-            <details className="book-metadata">
-              <summary>책 정보와 표지</summary>
-              <div className="book-metadata-grid">
-                {(
-                  ["title", "subtitle", "author", "publisher", "year"] as const
-                ).map((key, i) => (
-                  <label key={key}>
-                    {["책 제목", "부제", "저자", "출판사", "발행 연도"][i]}
-                    <input
-                      value={book[key]}
-                      onChange={(e) => updateBook(key, e.target.value)}
-                    />
-                  </label>
-                ))}
-                <div className="book-cover-field">
-                  <span>표지 이미지</span>
+            <BookHeading book={book} onChange={updateBook} />
+            <div className="book-cover-tools">
+              <div className="book-cover-field">
+                <button
+                  className="book-mode-button"
+                  onClick={() => uploadImage("cover")}
+                >
+                  <Icon name="upload" />
+                  {book.cover ? "표지 교체" : "표지 올리기"}
+                </button>
+                {book.cover && (
                   <button
-                    className="book-mode-button"
-                    onClick={() => uploadImage("cover")}
+                    className="book-text-button"
+                    onClick={() => updateBook("cover", "")}
                   >
-                    <Icon name="upload" />
-                    {book.cover ? "표지 교체" : "표지 올리기"}
+                    기본 표지로
                   </button>
-                  {book.cover && (
-                    <button
-                      className="book-text-button"
-                      onClick={() => updateBook("cover", "")}
-                    >
-                      기본 표지로
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
-            </details>
-            <BookPartsEditor
-              book={book}
-              onChange={updateBook}
-              onUpload={uploadImage}
-              onPreview={() => {
-                setMode("read");
-                setJacket(true);
-              }}
+              <BookPartsEditor
+                book={book}
+                onChange={updateBook}
+                onUpload={uploadImage}
+                onPreview={() => {
+                  setMode("read");
+                  setJacket(true);
+                }}
+              />
+            </div>
+            <ManuscriptTools
+              font={settings.font}
+              onFont={(font) => update("font", font)}
+              onInsert={insertCallout}
             />
             <div className="book-editor-columns">
-              {(showSource || draft !== book.source) && (
-                <p className="book-inline-status" role="status">
-                  {draftParsed.error || (showSource
-                    ? "본문을 클릭해 바로 수정하세요. 수정한 내용은 상단의 적용하기로 반영합니다."
-                    : "수정한 내용이 있습니다. 적용하기를 눌러 책에 반영하세요.")}
-                </p>
-              )}
+              <p className="book-inline-status" role="status">
+                {draftParsed.error || (showSource
+                  ? "본문을 눌러 수정한 뒤 적용하기를 누르세요."
+                  : draft !== book.source
+                    ? "적용하기를 눌러 수정한 본문을 책에 반영하세요."
+                    : "책 정보는 바로 수정하고, 본문은 원문 편집을 눌러 수정하세요.")}
+              </p>
               <DocsBody>
-                <div className="book-doc-title">
-                  <h1>{book.title}</h1>
-                  <p>{book.subtitle}</p>
-                  <span>
-                    {book.author} · {book.publisher} · {book.year}
-                  </span>
-                </div>
-                <div id="book-editable-document" className="book-prose book-document" data-editing={showSource}>
+                <div ref={documentRef} id="book-editable-document" className="book-prose book-document" data-editing={showSource}>
                   {showSource ? (
-                    <InlineEditor key={book.source + book.format} source={draft} format={book.format} onChange={setDraft} />
+                    <InlineEditor key={editorRevision} source={draft} format={book.format} onChange={setDraft} />
                   ) : renderBook(draftParsed.tree)}
                 </div>
               </DocsBody>
@@ -1224,20 +1256,7 @@ export default function BookStudio() {
                 </div>
                 <div className="book-control-group">
                   <h3>타이포그래피</h3>
-                  <label className="book-field">
-                    <span>본문 서체</span>
-                    <select
-                      value={settings.font}
-                      onChange={(e) => update("font", e.target.value)}
-                    >
-                      {Object.entries(fonts).map(([key, font]) => (
-                        <option key={key} value={key}>
-                          {font.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <KoPubStatus font={settings.font} />
+                  <FontPicker font={settings.font} onChange={(font) => update("font", font)} />
                   <Slider
                     label="글자 크기"
                     value={displayNumber(pxToPt(settings.fontSize))}

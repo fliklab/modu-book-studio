@@ -23,6 +23,8 @@ export const sizes = {
 export const fonts = {
   kopubBatang: { name: "KoPub World 바탕 · 기기 설치", value: '"One Page KoPub Batang", "Nanum Myeongjo", Georgia, serif' },
   kopubDotum: { name: "KoPub World 돋움 · 기기 설치", value: '"One Page KoPub Dotum", "Noto Sans KR", Arial, sans-serif' },
+  maruBuri: { name: "마루 부리 · 기기 설치", value: '"MaruBuri", "Maru Buri", "마루 부리", "Nanum Myeongjo", Georgia, serif' },
+  nanumGothic: { name: "나눔고딕 · 기기 설치", value: '"NanumGothic", "Nanum Gothic", "나눔고딕", "Noto Sans KR", Arial, sans-serif' },
   myeongjo: { name: "나눔명조", value: '\"Nanum Myeongjo\", Georgia, serif' },
   notoSerif: { name: "Noto Serif KR · 본명조 계열", value: '\"Noto Serif KR\", Georgia, serif' },
   notoSans: { name: "Noto Sans KR · 본고딕 계열", value: '\"Noto Sans KR\", Arial, sans-serif' },
