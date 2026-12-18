@@ -31,6 +31,7 @@ import { createBookPatch, createManuscriptDiff, type BookSnapshot } from "./patc
 import DiffPanel from "./diff-panel";
 import InlineEditor from "./inline-editor";
 import PrintBook from "./print-book";
+import { createEpub, EpubError, epubFilename, epubType } from "./epub";
 import { appendCallout, type CalloutKind } from "./callouts";
 import { BookHeading, FontPicker, ManuscriptTools } from "./editor-tools";
 
@@ -164,6 +165,7 @@ export default function BookStudio() {
   const [tab, setTab] = useState<"style" | "pages">("style");
   const [ready, setReady] = useState(false);
   const [saveState, setSaveState] = useState("이 브라우저에 자동 저장");
+  const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState(initialBook.source);
   const [editorRevision, setEditorRevision] = useState(0);
@@ -572,6 +574,27 @@ export default function BookStudio() {
       );
     }
   }
+  async function downloadEpub() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const bytes = await createEpub(book, parsed);
+      const url = URL.createObjectURL(new Blob([bytes], { type: epubType }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = epubFilename(book.title);
+      try {
+        link.click();
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+      }
+      toast("EPUB 다운로드를 시작했습니다.");
+    } catch (error) {
+      toast(error instanceof EpubError ? error.message : "EPUB을 만들지 못했습니다. 원고와 이미지 크기를 확인해 주세요.");
+    } finally {
+      setExporting(false);
+    }
+  }
   function download(type: "book" | "source") {
     let value: string;
     try {
@@ -826,7 +849,7 @@ export default function BookStudio() {
           </DocsPage>
         </DocsLayout>
         <div className="book-toast" role="status">
-          {notice}
+          {exporting ? "EPUB을 만들고 있습니다…" : notice}
         </div>
       </div>
     );
@@ -889,29 +912,42 @@ export default function BookStudio() {
           </div>
         </nav>
         <section className="book-desk" aria-label="책 읽기">
-          <div className="book-view-modes" aria-label="책 보기 방식">
-            <button
-              aria-pressed={!jacket && settings.layout === "single"}
-              onClick={() => {
-                setJacket(false);
-                update("layout", "single");
-              }}
-            >
-              한 페이지
-            </button>
-            <button
-              aria-pressed={!jacket && settings.layout === "spread"}
-              onClick={() => {
-                setJacket(false);
-                update("layout", "spread");
-              }}
-            >
-              양쪽 페이지
-            </button>
-            <button aria-pressed={jacket} onClick={() => setJacket(true)}>
-              겉장 펼침
-            </button>
-            <PrintBook book={book} settings={settings} leaves={leaves} measured={measured} />
+          <div className="book-reading-tools">
+            <div className="book-view-modes" aria-label="책 보기 방식">
+              <button
+                aria-pressed={!jacket && settings.layout === "single"}
+                onClick={() => {
+                  setJacket(false);
+                  update("layout", "single");
+                }}
+              >
+                한 페이지
+              </button>
+              <button
+                aria-pressed={!jacket && settings.layout === "spread"}
+                onClick={() => {
+                  setJacket(false);
+                  update("layout", "spread");
+                }}
+              >
+                양쪽 페이지
+              </button>
+              <button aria-pressed={jacket} onClick={() => setJacket(true)}>
+                겉장 펼침
+              </button>
+            </div>
+            <div className="book-export-tools">
+              <button
+                type="button"
+                aria-label="EPUB 저장"
+                title="EPUB 저장"
+                disabled={!ready || exporting}
+                onClick={downloadEpub}
+              >
+                EPUB
+              </button>
+              <PrintBook book={book} settings={settings} leaves={leaves} measured={measured} />
+            </div>
           </div>
           <div className="book-reading-label">
             <span>{active}</span>
@@ -1427,7 +1463,7 @@ export default function BookStudio() {
         </>
       )}
       <div className="book-toast" role="status">
-        {notice}
+        {exporting ? "EPUB을 만들고 있습니다…" : notice}
       </div>
     </div>
   );
