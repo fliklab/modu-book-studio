@@ -1,6 +1,12 @@
 import { createTwoFilesPatch } from "diff";
 import template from "../../content/book.json";
-export type BookSnapshot = typeof template;
+import type { SourceItem } from "../sources/model";
+
+// JSON imports infer a string for each source's type.
+type SnapshotSource = Omit<SourceItem, "type"> & { type: string };
+export type BookSnapshot = Omit<typeof template, "sources"> & {
+  sources: SnapshotSource[];
+};
 export const snapshotPath = "content/book.json";
 export function serializeSnapshot(snapshot: BookSnapshot): string {
   return JSON.stringify(snapshot, null, 2) + "\n";
