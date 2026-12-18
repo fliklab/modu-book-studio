@@ -1,0 +1,126 @@
+.book-reading-tools .book-print-trigger {
+  color: var(--book-ink);
+  background: var(--book-panel);
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 5px;
+  min-width: 48px;
+  min-height: 40px;
+}
+@media screen and (max-width: 360px) {
+  .book-reading-tools .book-view-modes button {
+    padding-inline: 6px;
+  }
+}
+
+.book-print-dialog {
+  margin: auto;
+  width: min(400px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--book-panel);
+  color: var(--book-ink);
+  border-radius: 8px;
+  padding: 24px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.book-print-dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+.book-print-dialog h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+.book-print-dialog fieldset,
+.book-print-actions {
+  margin-top: 20px;
+}
+.book-print-dialog label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-right: 24px;
+  cursor: pointer;
+  accent-color: var(--book-accent);
+}
+.book-print-dialog [role="status"] {
+  margin-block: 10px;
+}
+.book-print-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.book-print-actions button {
+  min-height: 44px;
+  padding-inline: 16px;
+  border-radius: 4px;
+}
+.book-print-actions button:last-child {
+  background: var(--book-ink);
+  color: var(--book-paper);
+}
+.book-print-actions button:last-child:hover:not(:disabled) {
+  color: var(--book-paper);
+  opacity: 0.9;
+}
+
+/* Lay out the same columns and load the cover fonts before opening print. */
+@media screen {
+  .book-print-output {
+    position: fixed;
+    inset: 0 auto auto -100000px;
+    visibility: hidden;
+    pointer-events: none;
+    contain: layout style;
+  }
+}
+.book-print-sheet {
+  position: relative;
+  height: var(--paper-height);
+  overflow: hidden;
+  break-inside: avoid;
+}
+.book-print-sheet + .book-print-sheet {
+  break-before: page;
+}
+.book-print-sheet .book-paper + .book-paper {
+  left: var(--paper-width);
+}
+.book-print-sheet .book-paper::after {
+  content: none;
+}
+.book-print-sheet .book-cover {
+  overflow-wrap: anywhere;
+}
+.book-print-sheet .book-running-head span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.book-print-sheet .book-running-head span:last-child {
+  flex-shrink: 0;
+  max-width: 40%;
+}
+.book-print-sheet .book-matter {
+  overflow: hidden;
+}
+.book-print-sheet .book-columns {
+  will-change: auto;
+}
+
+@media print {
+  body:has(.book-print-output) > :not(:has(.book-print-output)),
+  .book-app:has(> .book-print-output) > :not(.book-print-output) {
+    display: none !important;
+  }
+  .book-app:has(> .book-print-output) {
+    background: white;
+    min-height: 0;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
