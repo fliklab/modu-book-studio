@@ -30,6 +30,7 @@ import template from "../../content/book.json";
 import { createBookPatch, createManuscriptDiff, type BookSnapshot } from "./patch";
 import DiffPanel from "./diff-panel";
 import InlineEditor from "./inline-editor";
+import PrintBook from "./print-book";
 import { appendCallout, type CalloutKind } from "./callouts";
 import { BookHeading, FontPicker, ManuscriptTools } from "./editor-tools";
 
@@ -415,7 +416,7 @@ export default function BookStudio() {
         e.ctrlKey ||
         e.metaKey ||
         (e.target instanceof HTMLElement &&
-          e.target.closest("input,textarea,select,[contenteditable]"))
+          e.target.closest("input,textarea,select,[contenteditable],dialog"))
       )
         return;
       if (e.key === "ArrowRight" || e.key === "PageDown") {
@@ -910,6 +911,7 @@ export default function BookStudio() {
             <button aria-pressed={jacket} onClick={() => setJacket(true)}>
               겉장 펼침
             </button>
+            <PrintBook book={book} settings={settings} leaves={leaves} measured={measured} />
           </div>
           <div className="book-reading-label">
             <span>{active}</span>
