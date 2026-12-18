@@ -1,0 +1,65 @@
+.book-inline-editor [data-inline-block] {
+  scroll-margin-top: 120px;
+}
+
+.book-inline-editor [data-inline-block] > p {
+  margin-bottom: 0;
+}
+
+.book-plain-paragraph > p > .book-inline-text {
+  display: block;
+  min-height: 1.5em;
+  scroll-margin-top: 120px;
+}
+
+.book-plain-paragraph .book-inline-text:empty::before {
+  content: "새 단락을 입력하세요";
+  pointer-events: none;
+}
+
+.book-paragraph-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 12px;
+  margin-inline-start: -8px;
+}
+
+.book-inline-editor .book-paragraph-actions > span {
+  padding-inline-start: 8px;
+  color: var(--book-muted);
+  font: 400 13px/1.6 Pretendard, Arial, sans-serif;
+  word-break: keep-all;
+}
+
+.book-inline-editor [data-inline-block] > :is(h1, h2, h3, h4, h5, h6) {
+  margin-bottom: 0;
+}
+
+.book-inline-editor .book-paragraph-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--book-muted);
+  font: 500 13px/1.5 Pretendard, Arial, sans-serif;
+  word-break: keep-all;
+}
+
+.book-inline-editor .book-paragraph-actions button:hover,
+.book-inline-editor .book-paragraph-actions button:focus-visible {
+  background: var(--book-bg);
+  color: var(--book-ink);
+}
+
+@media (pointer: coarse) {
+  .book-inline-editor .book-paragraph-actions button {
+    min-height: 44px;
+  }
+}
