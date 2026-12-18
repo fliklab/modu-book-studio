@@ -9,15 +9,34 @@ import { createBookPatch, serializeSnapshot } from '../app/book/patch';
 import template from '../content/book.json';
 import { bookLeaves, extraFields, normalizeBook, spreadPages } from '../app/book/structure';
 import { parseBook } from '../app/book/content';
-import { sampleSources, sourceEdges, connectedSources, validateSources } from '../app/sources/model';
+import { sourceEdges, connectedSources, validateSources, type SourceItem } from '../app/sources/model';
+
+const firstNote: SourceItem = {
+ id: 'first',
+ type: 'note',
+ title: '첫 번째 메모',
+ body: '원고의 시작을 기록한다.',
+ attribution: '',
+ locator: '',
+ url: '',
+ tags: [],
+ related: ['second', 'second'],
+ x: 200,
+ y: 200,
+};
+const sourceFixture: SourceItem[] = [
+ firstNote,
+ { ...firstNote, id: 'second', title: '두 번째 메모', related: ['first'] },
+ { ...firstNote, id: 'third', title: '세 번째 메모', related: ['second'] },
+];
 
 test('no changes produces no patch, including validated template sources',()=>{
  assert.equal(createBookPatch(template),'');
  assert.equal(createBookPatch({...template,sources:validateSources(template.sources)}),'');
 });
 test('patch preserves manuscript, jacket, style and sources, including non-ASCII text',()=>{
- const changed=structuredClone(template);
- changed.book.title='나의 책 📖';changed.book.source+='\n\n새 문장과 중괄호 { text }\n';changed.book.backCover='data:image/png;base64,AAAA';changed.settings.fontSize=22;changed.sources=[];
+ const changed = { ...structuredClone(template), sources: validateSources(sourceFixture) };
+ changed.book.title='나의 책 📖';changed.book.source+='\n\n새 문장과 중괄호 { text }\n';changed.book.backCover='data:image/png;base64,AAAA';changed.settings.fontSize=22;
  const patch=createBookPatch(changed);
  assert.match(patch,/--- a\/content\/book.json/);assert.match(patch,/\+\+\+ b\/content\/book.json/);
  assert.equal(applyPatch(serializeSnapshot(template),patch),serializeSnapshot(changed));
@@ -53,13 +72,19 @@ test('single and spread traversal cover every leaf exactly once, in both directi
  }
 });
 test('Markdown and supported MDX are content; expressions and imports are rejected',()=>{
- assert.equal(parseBook(template.book.source).error,'');
+ assert.equal(parseBook(template.book.source,template.book.format).error,'');
  assert.equal(parseBook('# Hello\n\n{ ordinary text }','md').error,'');
  for(const source of ['{alert(1)}','import X from "x"','<Unknown />','<Callout title={danger()} />'])assert.notEqual(parseBook(source).error,'');
 });
-test('source connections are undirected, deduplicated, and validated on import',()=>{
- const edges=sourceEdges(sampleSources);assert.equal(new Set(edges.map(e=>e.id)).size,edges.length);
- for(const s of sampleSources)for(const neighbor of connectedSources(sampleSources,s.id))assert.ok(connectedSources(sampleSources,neighbor.id).some(n=>n.id===s.id));
- assert.throws(()=>validateSources([...sampleSources,sampleSources[0]]));
- assert.equal(validateSources([{...sampleSources[0],url:'javascript:alert(1)'}])[0].url,'');
+test('source connections are undirected, deduplicated, and validated on import', () => {
+ const edges = sourceEdges(sourceFixture);
+ assert.deepEqual(edges.map(edge => edge.id), ['first::second', 'second::third']);
+ assert.deepEqual(connectedSources(sourceFixture, 'first').map(item => item.id), ['second']);
+ assert.deepEqual(connectedSources(sourceFixture, 'second').map(item => item.id), ['first', 'third']);
+ assert.deepEqual(connectedSources(sourceFixture, 'third').map(item => item.id), ['second']);
+
+ const imported = validateSources(sourceFixture);
+ assert.deepEqual(imported[0].related, ['second']);
+ assert.throws(() => validateSources([...sourceFixture, firstNote]));
+ assert.equal(validateSources([{ ...firstNote, url: 'javascript:alert(1)' }])[0].url, '');
 });
