@@ -42,12 +42,18 @@ npm run dev
 
 | 경로 | 역할 |
 | --- | --- |
-| `/`, `/book/` | 책 읽기와 Edit 문서 편집 |
+| `/`, `/book/` | 책 읽기, Edit 문서 편집 |
 | `/sources/` | 노트·참고 링크·인용의 목록, 검색, 관계 그래프 |
 
-`Edit`에서는 책 기본 정보, 겉장, 원고를 수정합니다. 상단 **적용하기**를 누르면 원고가 현재 브라우저의 책에 반영되고 diff 패널이 열립니다. 패널의 **diff 복사하기** 또는 **.patch 파일 저장**으로 변경을 가져갈 수 있습니다.
+## Edit에서 원고 편집하기
 
+**Edit**를 열면 문서 상단에서 **책 제목**, **부제**, **저자**, **출판사**, **발행 연도**를 바로 수정할 수 있습니다. **표지 올리기** 또는 **표지 교체**로 표지를 바꾸고, **본문 서체**에서 본문 글꼴을 고릅니다.
+
+- **원문 편집**을 누르고 본문의 챕터 제목, 문단, 인용문, 박스 제목과 내용, 이미지 캡션을 클릭해 수정합니다.
 - **맨 앞에 단락 추가**, 본문 블록 아래의 **단락 추가**, **맨 끝에 단락 추가**로 원하는 위치에 단락을 넣습니다. 빈 원고에서는 **첫 단락 추가**를 누릅니다. **단락 삭제**를 누르고 확인하면 해당 단락이 삭제됩니다. 서식이 없는 일반 단락에서 `Enter`를 누르면 커서 위치에서 두 단락으로 나뉩니다.
+- **본문 끝에 추가**에서 **+ 팁**, **+ 주의**, **+ 요약**을 누르면 원고 맨 끝에 해당 박스가 삽입됩니다. 추가된 박스의 제목과 내용을 바로 고칠 수 있습니다.
+
+**편집 마치기**로 문서 모습을 확인하고 **적용하기**를 눌러 원고를 현재 브라우저에 저장합니다.
 
 ## 종이책 스타일 설정
 
@@ -55,11 +61,11 @@ npm run dev
 
 판형과 여백은 mm, 본문 글자 크기는 pt로 조정합니다. 본명조 계열 Noto Serif KR, 본고딕 계열 Noto Sans KR도 선택할 수 있습니다. [조사 근거, 설정표와 인쇄 시 유의점](docs/print-typography.md)을 참고하세요. 화면은 종이 전체가 보이도록 축소되며 인쇄용 PDF를 생성하는 기능은 아닙니다.
 
+서체 목록에서 **기기 설치**로 표시되는 마루 부리, 나눔고딕, KoPub World 바탕·돋움은 해당 기기에 설치된 글꼴을 사용합니다. 해당 서체가 없으면 대체 서체로 표시됩니다. [KoPub 사용 조건과 설치 안내](docs/kopub.md)를 참고하세요.
+
 ## 편집한 책을 저장소에 반영하기
 
-Edit에서 **원문 편집**을 누르면 본문을 직접 클릭해 수정할 수 있습니다. 제목, 문단, 인용문, 박스 제목과 본문, 이미지 캡션이 각각 편집 영역이 됩니다. 별도의 원문 텍스트박스는 열리지 않습니다. **편집 마치기**로 문서 모습을 확인하고, **적용하기**로 책에 반영한 뒤 diff를 복사하거나 저장하세요. 기존 Markdown/MDX 구조와 이미지 주소는 유지됩니다.
-
-화면에서 수정한 내용은 브라우저에 저장됩니다. 방문자가 수정한 책이 자동으로 다른 독자에게 공개되지는 않습니다. 공유할 책을 바꾸려면 변경을 저장소에 반영하고 다시 빌드·배포하세요.
+**적용하기**를 누르면 diff 패널이 열립니다. **diff 복사하기** 또는 **.patch 파일 저장**으로 변경을 가져갈 수 있습니다. 공유할 책을 바꾸려면 변경을 저장소에 반영하고 다시 빌드·배포하세요.
 
 1. Edit에서 **적용하기 → .patch 파일 저장**을 누릅니다.
 2. 이 사이트를 빌드한 버전의 저장소에서 실행합니다.
@@ -122,6 +128,8 @@ public/                  # 책에서 참조할 이미지
 />
 ```
 
+팁·주의·요약 박스는 MDX에서 `<Callout>`의 `type`에 `tip`, `warning`, `summary`를 지정합니다. Markdown에서는 인용문 첫 줄의 제목 앞에 `[!TIP]`, `[!WARNING]`, `[!SUMMARY]` 중 하나와 공백을 넣습니다.
+
 이미지는 `public/` 파일의 루트 경로나 접근 가능한 웹 URL을 사용합니다. 업로드한 MDX는 콘텐츠로 파싱하며 JavaScript 표현식, 임의 HTML, 외부 import를 실행하지 않습니다. 컴포넌트 속성은 문자열로 작성합니다.
 
 ## 저장과 이미지
@@ -148,12 +156,10 @@ GitHub Actions는 push와 pull request에서 테스트와 프로덕션 빌드를
 
 ## 기술과 라이선스
 
-Next.js, React, Fumadocs, unified/remark, jsdiff로 만들었습니다. 그래프는 SVG 기반이며 별도 그래프 서비스가 필요하지 않습니다. 서체는 외부 CDN에서 로드하며 오프라인 사용이 필요하면 직접 호스팅하도록 바꿀 수 있습니다.
+Next.js, React, Fumadocs, unified/remark, jsdiff로 만들었습니다. 그래프는 SVG 기반이며 별도 그래프 서비스가 필요하지 않습니다. 웹 서체는 외부 CDN에서 로드하며 오프라인 사용이 필요하면 직접 호스팅하도록 바꿀 수 있습니다.
 
 코드와 샘플 콘텐츠는 [MIT License](LICENSE)로 배포합니다. 사용한 라이브러리와 서체에는 각각의 라이선스가 적용됩니다. 기여는 [CONTRIBUTING.md](CONTRIBUTING.md)를 참고하세요.
 
 ---
 
 **English:** Modu Book Studio is an MIT-licensed, single-book website template. Use this template, run `npm ci && npm run dev`, and replace `content/book.json` with your own book. It includes a paginated reader, facing-page and jacket views, a Fumadocs editor, a source graph, and downloadable Git-compatible patches. Browser edits are local; commit changes to the snapshot and redeploy to publish them. Direct GitHub patch application is planned, not implemented.
-
-KoPub World 바탕·돋움은 기기에 설치된 서체를 사용하는 옵션입니다. 폰트 파일을 재배포하지 않으며, 미설치 시 대체 서체와 상태 안내를 표시합니다. [사용 조건과 설치 안내](docs/kopub.md)를 참고하세요.

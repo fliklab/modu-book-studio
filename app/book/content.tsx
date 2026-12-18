@@ -4,6 +4,7 @@ import remarkParse from "remark-parse";
 import remarkMdx from "remark-mdx";
 import remarkGfm from "remark-gfm";
 
+import { calloutTypes, parseMarkdownCallout, type CalloutKind } from "./callouts";
 import template from "../../content/book.json";
 
 export const initialBook = template.book;
@@ -17,6 +18,7 @@ export type AstNode = {
   url?: string;
   alt?: string;
   title?: string;
+  calloutKind?: CalloutKind;
   ordered?: boolean;
   start?: number;
   children?: AstNode[];
@@ -60,12 +62,14 @@ export function Section({
 export function Callout({
   children,
   title,
+  kind,
 }: {
+  kind?: CalloutKind;
   children?: ReactNode;
   title?: ReactNode;
 }) {
   return (
-    <aside className="book-callout">
+    <aside className="book-callout" data-kind={kind}>
       {title && <strong>{title}</strong>}
       {children}
     </aside>
@@ -98,7 +102,9 @@ export function parseBook(source: string, format = "mdx") {
   try {
     const processor = unified().use(remarkParse).use(remarkGfm);
     if (format === "mdx") processor.use(remarkMdx);
-    const tree = processor.parse(source) as AstNode;
+    // remark measures offsets after the optional byte order mark.
+    const body = source.replace(/^\uFEFF/, "");
+    const tree = processor.parse(body) as AstNode;
     const definitions = new Map(
       tree.children
         ?.filter((n) => n.type === "definition")
@@ -106,6 +112,8 @@ export function parseBook(source: string, format = "mdx") {
     );
     const headings: { id: string; title: string; depth: number }[] = [];
     function validate(node: AstNode) {
+      if (format === "md" && node.type === "blockquote")
+        parseMarkdownCallout(node, body);
       if (node.type === "linkReference" || node.type === "imageReference") {
         const definition = definitions.get(node.identifier);
         if (definition) {
@@ -202,6 +210,12 @@ export function renderBook(
       return <br key={key} />;
     case "thematicBreak":
       return <hr key={key} {...props} />;
+    case "markdownCallout":
+      return (
+        <Callout key={key} kind={node.calloutKind} title={children?.[0]}>
+          {children?.slice(1)}
+        </Callout>
+      );
     case "blockquote":
       return (
         <blockquote key={key} {...props}>
@@ -264,7 +278,7 @@ export function renderBook(
       const attributes = Object.fromEntries(
         (node.attributes || []).map((a) => [a.name, a.value]),
       );
-      const headingChildren = node.children
+      const headingChildren = () => node.children
         ?.flatMap((n) => (n.type === "paragraph" ? n.children || [] : [n]))
         .map((n, i) => renderBook(n, `${key}-heading-${i}`, idPrefix, editText));
       const editableAttribute = (name: string) => {
@@ -276,18 +290,22 @@ export function renderBook(
       if (node.name === "Chapter")
         return (
           <Chapter key={key} id={idPrefix + node.identifier}>
-            {headingChildren}
+            {headingChildren()}
           </Chapter>
         );
       if (node.name === "Section")
         return (
           <Section key={key} id={idPrefix + node.identifier}>
-            {headingChildren}
+            {headingChildren()}
           </Section>
         );
       if (node.name === "Callout")
         return (
-          <Callout key={key} title={editableAttribute("title")}>
+          <Callout
+            key={key}
+            kind={calloutTypes.find(({ kind }) => kind === attributes.type)?.kind}
+            title={editableAttribute("title")}
+          >
             {children}
           </Callout>
         );
