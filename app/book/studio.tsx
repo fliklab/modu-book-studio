@@ -202,6 +202,7 @@ export default function BookStudio() {
     [deferredDraft, book.format],
   );
   const content = useMemo(() => renderBook(parsed.tree), [parsed]);
+  const title = book.title.replace(/\n/g, " ");
   const paper = sizes[settings.size as keyof typeof sizes];
   const width = paper.width - 2 * settings.margin;
   const height = paper.height - 2 * settings.margin - 40;
@@ -490,7 +491,7 @@ export default function BookStudio() {
       if (/\.json$/i.test(file.name)) {
         const data = JSON.parse(text);
         if (data.version !== 1)
-          throw new Error("한 페이지에서 내보낸 책 JSON 파일을 선택해 주세요.");
+          throw new Error("모두의 책공방에서 내보낸 책 JSON 파일을 선택해 주세요.");
         const restored = normalizeBook(data.book);
         const result = parseBook(restored.source, restored.format);
         if (result.error) throw new Error(result.error);
@@ -683,6 +684,7 @@ export default function BookStudio() {
   );
   const header = (
     <header className="book-topbar">
+      <title>{title ? `${title} — 모두의 책공방` : "모두의 책공방"}</title>
       <button
         className="book-brand"
         onClick={() => {
@@ -693,11 +695,11 @@ export default function BookStudio() {
       >
         <Icon name="book" size={23} />
         <span>
-          한 페이지<span className="brand-dot">.</span>
+          모두의 책공방<span className="brand-dot">.</span>
         </span>
       </button>
       <div className="book-top-title">
-        {book.title.replace("\n", " ")}
+        {title}
         <span>{book.author}</span>
       </div>
       <div className="book-top-actions">
@@ -1013,7 +1015,7 @@ export default function BookStudio() {
                         ) : (
                           <div className="book-page-interior">
                             <div className="book-running-head">
-                              <span>{book.title.replace(/\n/g, " ")}</span>
+                              <span>{title}</span>
                               <span>{book.author}</span>
                             </div>
                             <div

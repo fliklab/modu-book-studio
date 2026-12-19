@@ -1377,9 +1377,6 @@
   .book-editor #nd-docs-layout {
     --fd-banner-height: 65px;
   }
-  .book-editor-toolbar > span {
-    display: none;
-  }
   .book-doc-title {
     gap: 4px;
   }
@@ -1424,6 +1421,20 @@
   }
   .book-top-actions .book-text-button:has(svg) > span {
     display: none;
+  }
+}
+@media (max-width: 380px) {
+  .book-topbar {
+    padding-inline: 10px;
+  }
+  .book-brand {
+    font-size: 16px !important;
+  }
+  .book-brand > svg {
+    display: none;
+  }
+  .book-top-actions .book-mode-button {
+    padding-inline: 8px;
   }
 }
 
@@ -2007,10 +2018,23 @@
 @media (max-width: 760px) {
   .book-editor-toolbar {
     top: calc(65px + var(--fd-header-height, 0px));
+    row-gap: 4px;
+    padding-block: 5px;
+  }
+  .book-editor-toolbar > span {
+    flex-basis: 100%;
+    line-height: 1.4;
+    color: var(--book-ink);
   }
   .book-editor-toolbar > div {
     gap: 8px;
     flex-wrap: wrap;
+  }
+  .book-editor-toolbar .book-mode-button {
+    padding-inline: 8px;
+  }
+  .book-editor-toolbar :is(.book-text-button, .book-mode-button) {
+    gap: 4px;
   }
   .book-editor-toolbar .book-text-button {
     font-size: 11px;
@@ -2018,6 +2042,9 @@
   .book-apply-button {
     padding: 9px 13px;
     font-size: 12px !important;
+  }
+  .book-document :is(h1, h2, h3, [data-inline-block], [contenteditable]) {
+    scroll-margin-top: 220px;
   }
   .book-diff-panel {
     inset: 8px;

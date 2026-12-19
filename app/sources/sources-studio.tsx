@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import template from "../../content/book.json";
 import {
   useEffect,
   useMemo,
@@ -49,7 +50,7 @@ export default function SourcesStudio() {
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState("이 브라우저에 저장됩니다");
   const [notice, setNotice] = useState("");
-  const [title, setTitle] = useState("느리게 읽는 작은 세계");
+  const [title, setTitle] = useState(template.book.title.replace(/\n/g, " "));
   const [theme, setTheme] = useState("cream");
   const [accent, setAccent] = useState("#b7472d");
   const [editing, setEditing] = useState<SourceItem | null>(null);
@@ -92,8 +93,8 @@ export default function SourcesStudio() {
       const saved = JSON.parse(
         localStorage.getItem("onepage-book-v1") || "null",
       );
-      if (saved?.book?.title)
-        setTitle(String(saved.book.title).replace(/\n/g, " "));
+      if (typeof saved?.book?.title === "string")
+        setTitle(saved.book.title.replace(/\n/g, " "));
       if (["cream", "white", "night"].includes(saved?.settings?.theme))
         setTheme(saved.settings.theme);
       if (/^#[0-9a-f]{6}$/i.test(saved?.settings?.accent || ""))
@@ -242,7 +243,7 @@ export default function SourcesStudio() {
         throw new Error("4MB 이하의 재료 JSON을 선택해 주세요.");
       const data = JSON.parse(await file.text());
       if (data.version !== 1)
-        throw new Error("한 페이지에서 내보낸 JSON을 선택해 주세요.");
+        throw new Error("모두의 책공방에서 내보낸 JSON을 선택해 주세요.");
       const incoming = validateSources(data.sources);
       const incomingIds = new Set(incoming.map((s) => s.id));
       const merged = validateSources([
@@ -264,6 +265,11 @@ export default function SourcesStudio() {
       style={{ "--book-accent": accent } as CSSProperties}
     >
       <header className="book-topbar">
+        <title>
+          {title
+            ? `책의 재료 — ${title} — 모두의 책공방`
+            : "책의 재료 — 모두의 책공방"}
+        </title>
         <Link href="/book" className="book-brand">
           <svg
             width="23"
@@ -276,7 +282,7 @@ export default function SourcesStudio() {
             <path d="M12 5C9 3 6 3 3 4v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1Zm0 0v15" />
           </svg>
           <span>
-            한 페이지<span className="brand-dot">.</span>
+            모두의 책공방<span className="brand-dot">.</span>
           </span>
         </Link>
         <div className="book-top-title">{title}</div>
