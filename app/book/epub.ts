@@ -3,6 +3,8 @@ import type { AstNode, Book } from "./content";
 import { headingList, imageSource, renderManuscript, xml, type ParsedBook } from "./epub-content";
 import { loadEpubImage } from "./epub-images";
 import { bookLeaves } from "./structure";
+import { epubStyle } from "./epub-style";
+import type { Settings } from "./typography";
 
 export const epubType = "application/epub+zip";
 const declaration = '<?xml version="1.0" encoding="UTF-8"?>';
@@ -11,31 +13,16 @@ const container = `${declaration}
   <rootfiles><rootfile full-path="EPUB/package.opf" media-type="application/oebps-package+xml"/></rootfiles>
 </container>`;
 
-const styles = `
-body { line-height: 1.75; overflow-wrap: anywhere; }
-h1, h2, h3, h4, h5, h6 { line-height: 1.35; break-after: avoid; }
-h1 { page-break-before: always; }
-h1:first-child { page-break-before: auto; }
-.cover { text-align: center; }
-.cover h1 { margin-top: 20%; }
-.matter, pre { white-space: pre-wrap; }
-img { max-width: 100%; height: auto; }
-figure { margin: 1em 0; text-align: center; page-break-inside: avoid; }
-figcaption { font-size: 0.9em; }
-blockquote, .callout { margin: 1em 0; padding: 0.5em 1em; border-left: 0.2em solid; }
-.tip { border-color: #43846f; }
-.warning { border-color: #b7472d; }
-.summary { border-color: #4872a0; }
-table { border-collapse: collapse; width: 100%; }
-th, td { padding: 0.4em; border: 1px solid; }
-nav ol { list-style: none; padding-left: 1em; }
-`;
-
-function xhtml(label: string, body: string) {
+function xhtml(label: string, body: string, className: string) {
+  // Keep the inset inside the reader's own page box, even when it resets body margins.
+  const content =
+    className === "cover" || className === "image-page"
+      ? body
+      : `<div class="page-inset">${body}</div>`;
   return strToU8(`${declaration}
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="ko" xml:lang="ko">
 <head><title>${xml(label)}</title><link href="book.css" rel="stylesheet" type="text/css"/></head>
-<body>${body}</body></html>`);
+<body class="${className}">${content}</body></html>`);
 }
 
 export function epubFilename(title: string) {
@@ -53,14 +40,20 @@ export function epubFilename(title: string) {
 
 export class EpubError extends Error {}
 
-export async function createEpub(book: Book, parsed: ParsedBook, loadImage = loadEpubImage) {
+export async function createEpub(
+  book: Book,
+  parsed: ParsedBook,
+  settings: Settings,
+  loadImage = loadEpubImage,
+) {
   if (parsed.error) throw new EpubError("원고 형식을 확인하고 다시 적용해 주세요.");
   const title = xml(book.title).trim() ? book.title.trim().replace(/\s+/g, " ") : "제목 미정";
+  const { css, art } = epubStyle(settings);
   // OCF requires the first local file header to be mimetype, stored without compression.
   const files: Zippable = {
     mimetype: [strToU8(epubType), { level: 0 }],
     "META-INF/container.xml": strToU8(container),
-    "EPUB/book.css": strToU8(styles),
+    "EPUB/book.css": strToU8(css),
   };
   const manifest = ['<item id="style" href="book.css" media-type="text/css"/>'];
   const spine: string[] = [];
@@ -94,9 +87,9 @@ export async function createEpub(book: Book, parsed: ParsedBook, loadImage = loa
     for (const child of node.children ?? []) collect(child, sources);
   }
 
-  function page(id: string, label: string, body: string) {
+  function page(id: string, label: string, body: string, className = id) {
     const path = id + ".xhtml";
-    files["EPUB/" + path] = xhtml(label, body);
+    files["EPUB/" + path] = xhtml(label, body, className);
     manifest.push(
       `<item id="${id}" href="${path}" media-type="application/xhtml+xml"${id === "nav" ? ' properties="nav"' : ""}/>`,
     );
@@ -105,26 +98,17 @@ export async function createEpub(book: Book, parsed: ParsedBook, loadImage = loa
 
   // Follow the reading order and image precedence of BookFace. The spine
   // belongs to the print jacket, and the editor's source notes stay private.
-  const art = {
+  const jacketImages = {
     frontCover: book.cover,
     frontFlap: book.frontFlapImage,
     backFlap: book.backFlapImage,
     backCover: book.backCover,
     publication: "",
   };
-  const publication = [
-    book.author && "지은이 · " + book.author,
-    book.publisher && "펴낸곳 · " + book.publisher,
-    book.year && "발행 연도 · " + book.year,
-    "\n" + book.publicationInfo,
-  ]
-    .filter(Boolean)
-    .join("\n");
   const matter = {
     frontFlap: [book.author, book.frontFlap],
-    publication: [title, publication],
     backFlap: [book.publisher, book.backFlap],
-    backCover: [title, book.backCoverText],
+    backCover: [book.title, book.backCoverText],
   };
   for (const { kind, label } of leaves) {
     if (kind === "body") {
@@ -132,26 +116,66 @@ export async function createEpub(book: Book, parsed: ParsedBook, loadImage = loa
       const sources = new Map<string, number>();
       collect(parsed.tree, sources);
       for (const [src, line] of sources) await embed(src, `본문 ${line}행`);
-      page(kind, title, renderManuscript(parsed, images));
+      page(kind, title, renderManuscript(parsed, images), "prose");
       continue;
     }
-    const src = art[kind];
-    if (src) await embed(src, label);
-    const img = `<img src="${images.get(src)}" alt="${xml(title)} ${label}"/>`;
-    if (kind === "frontCover") {
-      const text = `<h1>${xml(book.title.trim()) || xml(title)}</h1>
-<p>${xml(book.subtitle)}</p><p>${xml(book.author)}</p><p>${xml(book.publisher)} ${xml(book.year)}</p>`;
+    const src = jacketImages[kind];
+    if (src) {
+      await embed(src, label);
+      const img = `<img src="${images.get(src)}" alt="${xml(title)} ${label}"/>`;
       page(
         kind,
         label,
-        `<section epub:type="cover" class="cover matter">${src ? img : text}</section>`,
+        kind === "frontCover" ? `<section epub:type="cover">${img}</section>` : img,
+        "image-page",
+      );
+    } else if (kind === "frontCover") {
+      files["EPUB/images/cover-art.svg"] = strToU8(art);
+      manifest.push(
+        '<item id="cover-art" href="images/cover-art.svg" media-type="image/svg+xml"/>',
+      );
+      page(
+        kind,
+        label,
+        `<section epub:type="cover">
+<div class="cover-top"><span>${xml(book.publisher)}</span><span>${xml(book.year)}</span></div>
+<h1>${xml(book.title.trim()) || xml(title)}</h1>
+${book.subtitle ? `<p class="subtitle">${xml(book.subtitle)}</p>` : ""}
+<img class="cover-art" src="images/cover-art.svg" alt=""/>
+<div class="cover-bottom"><span>${book.author.trim() ? xml(book.author) + " 지음" : ""}</span>
+<span>한 권의 책,<br/>하나의 작은 세계.</span></div>
+</section>`,
+        "cover",
+      );
+    } else if (kind === "publication") {
+      const fields = [
+        ["지은이", book.author],
+        ["펴낸곳", book.publisher],
+        ["발행 연도", book.year],
+      ]
+        .filter(([, value]) => value.trim())
+        .map(([key, value]) => `<dt>${key}</dt><dd>${xml(value)}</dd>`)
+        .join("");
+      page(
+        kind,
+        label,
+        `<div class="publication">
+<h1>${xml(book.title.trim()) || xml(title)}</h1>
+${fields ? `<dl>${fields}</dl>` : ""}
+<p class="matter-text">${xml(book.publicationInfo)}</p></div>`,
+        "matter",
       );
     } else {
       const [heading, text] = matter[kind];
+      const back = kind === "backCover";
+      const signature = back ? book.publisher : title;
       page(
         kind,
         label,
-        src ? img : `<h1>${xml(heading || label)}</h1><p class="matter">${xml(text)}</p>`,
+        `<h1>${xml(heading || label)}</h1>
+<p class="matter-text">${xml(text)}</p>
+${signature ? `<p class="signature">${xml(signature)}</p>` : ""}`,
+        back ? "matter back-cover" : "matter",
       );
     }
   }

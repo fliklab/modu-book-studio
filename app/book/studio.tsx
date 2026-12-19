@@ -578,7 +578,7 @@ export default function BookStudio() {
     if (exporting) return;
     setExporting(true);
     try {
-      const bytes = await createEpub(book, parsed);
+      const bytes = await createEpub(book, parsed, settings);
       const url = URL.createObjectURL(new Blob([bytes], { type: epubType }));
       const link = document.createElement("a");
       link.href = url;

@@ -78,8 +78,8 @@ export function validSettings(value: unknown): Settings {
     theme: ["cream", "white", "night"].includes(v.theme || "")
       ? v.theme!
       : "cream",
-    accent: /^#[0-9a-f]{6}$/i.test(v.accent || "")
-      ? v.accent!
+    accent: typeof v.accent === "string" && /^#[0-9a-f]{6}$/i.test(v.accent)
+      ? v.accent
       : defaults.accent,
     chapterBreak: typeof v.chapterBreak === "boolean" ? v.chapterBreak : true,
     layout: v.layout === "spread" ? "spread" : "single",

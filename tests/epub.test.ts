@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { strFromU8, unzipSync } from "fflate";
+import { defaults, mmToPx, ptToPx, validSettings } from "../app/book/typography";
 import { parseBook, type Book } from "../app/book/content";
 import { createEpub, epubFilename, epubType } from "../app/book/epub";
 
@@ -31,7 +32,7 @@ function open(bytes: Uint8Array) {
 
 test("EPUB 3 컨테이너, 한글 제목 표지, 출간 정보, 제목이 없는 본문과 재료 제외", async () => {
   const input = { ...book, sources: [{ body: "비공개 재료" }] };
-  const bytes = await createEpub(input, parseBook(input.source, input.format));
+  const bytes = await createEpub(input, parseBook(input.source, input.format), defaults);
   const { files, read } = open(bytes);
   const view = new DataView(bytes.buffer, bytes.byteOffset);
   assert.equal(view.getUint16(8, true), 0);
@@ -77,7 +78,7 @@ test("Markdown 제목 계층과 건너뛴 단계, 본문 박스, 표, 인용, �
     "[url]: https://example.org/?a=1&b=2",
     "`<script>` '따옴표' & \"기호\"\u0001",
   ].join("\n\n");
-  const { read } = open(await createEpub({ ...book, source }, parseBook(source, "md")));
+  const { read } = open(await createEpub({ ...book, source }, parseBook(source, "md"), defaults));
   const nav = read("nav.xhtml");
   assert.match(nav, /첫 제목<\/a><ol><li>.*작은 제목<\/a><\/li><\/ol><\/li><li>.*다음 제목/);
   const body = read("body.xhtml");
@@ -108,7 +109,7 @@ test("MDX 한 줄 제목과 박스, 로컬 그림과 캡션, 업로드 표지 �
   const requests: string[] = [];
   const png = Uint8Array.from(Buffer.from(cover.split(",")[1], "base64"));
   const { files, read } = open(
-    await createEpub(input, parseBook(source), async (src) => {
+    await createEpub(input, parseBook(source), defaults, async (src) => {
       requests.push(src);
       return { type: "png", bytes: png };
     }),
@@ -119,6 +120,8 @@ test("MDX 한 줄 제목과 박스, 로컬 그림과 캡션, 업로드 표지 �
     read("package.opf"),
     /image-1.png" media-type="image\/png" properties="cover-image"/,
   );
+  assert.equal(files["EPUB/images/cover-art.svg"], undefined);
+  assert.match(read("frontCover.xhtml"), /class="image-page"/);
   assert.match(read("frontCover.xhtml"), /src="images\/image-1.png"/);
   assert.match(read("nav.xhtml"), /한 장<\/a><ol><li>.*한 절/);
   const body = read("body.xhtml");
@@ -129,16 +132,189 @@ test("MDX 한 줄 제목과 박스, 로컬 그림과 캡션, 업로드 표지 �
 });
 
 test("잘못된 MDX, 외부 이미지 실패와 잘못된 표지는 누락 없이 중단하고 주소는 노출하지 않는다", async () => {
-  await assert.rejects(createEpub(book, parseBook("{bad}")), /원고 형식/);
+  await assert.rejects(createEpub(book, parseBook("{bad}"), defaults), /원고 형식/);
   const source = "본문\n\n![외부](https://example.org/image.png?private=1)";
   await assert.rejects(
-    createEpub({ ...book, source }, parseBook(source), async (src) => {
+    createEpub({ ...book, source }, parseBook(source), defaults, async (src) => {
       throw new Error(src);
     }),
     (error: Error) => error.message.includes("본문 3행") && !error.message.includes("private"),
   );
   await assert.rejects(
-    createEpub({ ...book, cover: "javascript:bad" }, parseBook(book.source)),
+    createEpub({ ...book, cover: "javascript:bad" }, parseBook(book.source), defaults),
     /앞표지/,
   );
+});
+
+test("같은 원고에 적용한 판형·여백·서체·크기·줄간격·종이색·챕터 설정이 EPUB에 반영된다", async () => {
+  const source = "# 첫 장\n\n한 문장\n\n# 다음 장";
+  const input = { ...book, source };
+  const parsed = parseBook(source, input.format);
+  const first = open(
+    await createEpub(input, parsed, {
+      ...defaults,
+      size: "a5",
+      margin: mmToPx(18),
+      fontSize: ptToPx(11),
+      lineHeight: 1.75,
+      font: "myeongjo",
+      theme: "cream",
+      chapterBreak: true,
+    }),
+  );
+  const second = open(
+    await createEpub(input, parsed, {
+      ...defaults,
+      size: "square",
+      margin: mmToPx(18),
+      fontSize: ptToPx(14),
+      lineHeight: 2.1,
+      font: "kopubDotum",
+      theme: "night",
+      chapterBreak: false,
+      accent: "#94cda7",
+    }),
+  );
+  const light = first.read("book.css");
+  const dark = second.read("book.css");
+  assert.equal(first.read("body.xhtml"), second.read("body.xhtml"));
+  assert.match(first.read("body.xhtml"), /<body class="prose"><div class="page-inset"><h1/);
+  assert.match(light, /padding: 4.29% 6.08%;/);
+  assert.match(dark, /padding: 5% 5%;/);
+  assert.match(light, /font-family: "Nanum Myeongjo"/);
+  assert.match(light, /font-size: 100%;\s+line-height: 1.75;/);
+  assert.match(light, /background-color: #fcf8ed;\s+color: #34362f;/);
+  assert.match(light, /\.prose > \.page-inset > \* \+ h1 \{ page-break-before: always;/);
+  assert.match(dark, /font-family: "KoPubWorldDotum"/);
+  assert.match(dark, /font-size: 127.27%;\s+line-height: 2.1;/);
+  assert.match(dark, /background-color: #343631;\s+color: #e7e4da;/);
+  assert.match(dark, /a \{ color: #94cda7;/);
+  assert.doesNotMatch(dark, /break-before/);
+  for (const css of [light, dark]) {
+    assert.doesNotMatch(
+      css,
+      /!important|position:|overflow: hidden|@page|color-mix|var\(|\d(?:px|mm|pt)\b/,
+    );
+    assert.match(css, /white-space: pre-wrap/);
+    assert.match(css, /table-layout: fixed/);
+    assert.match(css, /overflow-wrap: anywhere/);
+    assert.match(css, /@media \(max-width: 30em\)/);
+  }
+});
+
+test("아홉 서체 모두 실명과 대체 서체를 쓰고 웹폰트와 원격 자원은 넣지 않는다", async () => {
+  const names = {
+    kopubBatang: /KoPubWorldBatang.*KoPubWorld바탕체 Medium.*Nanum Myeongjo.*serif;/,
+    kopubDotum: /KoPubWorldDotum.*KoPubWorld돋움체 Medium.*Noto Sans KR.*sans-serif;/,
+    maruBuri: /MaruBuri.*마루 부리.*serif;/,
+    nanumGothic: /NanumGothic.*나눔고딕.*sans-serif;/,
+    myeongjo: /Nanum Myeongjo.*serif;/,
+    notoSerif: /Noto Serif KR.*serif;/,
+    notoSans: /Noto Sans KR.*sans-serif;/,
+    serif: /Gowun Batang.*serif;/,
+    sans: /Pretendard.*sans-serif;/,
+  };
+  for (const [font, expected] of Object.entries(names)) {
+    const { files, read } = open(
+      await createEpub(book, parseBook(book.source), { ...defaults, font }),
+    );
+    const css = read("book.css");
+    assert.match(css.split("}")[0], expected);
+    assert.doesNotMatch(css, /@font-face|One Page KoPub|@import|url\(/i);
+    assert.ok(!Object.keys(files).some((name) => /\.(woff2?|ttf|otf)$/i.test(name)));
+  }
+});
+
+test("표지 그래픽·날개·출간정보는 특수문자를 보존하고 텍스트로 읽힌다", async () => {
+  const input = {
+    ...book,
+    author: "저자 & <글>",
+    publisher: '출판사 "이름"',
+    frontFlap: "소개 & <태그>",
+    backCoverText: "한 줄\n<끝>",
+  };
+  const { read } = open(
+    await createEpub(input, parseBook(book.source), {
+      ...defaults,
+      accent: "#305a94",
+    }),
+  );
+  assert.match(read("package.opf"), /href="images\/cover-art.svg" media-type="image\/svg\+xml"/);
+  assert.match(read("images/cover-art.svg"), /fill="#305a94"/);
+  assert.equal(read("images/cover-art.svg").match(/<path /g)?.length, 5);
+  assert.match(read("frontCover.xhtml"), /<h1>한글\n책 &amp; 기록<\/h1>/);
+  assert.match(read("frontCover.xhtml"), /저자 &amp; &lt;글&gt; 지음/);
+  assert.match(read("frontFlap.xhtml"), /소개 &amp; &lt;태그&gt;/);
+  assert.match(read("publication.xhtml"), /<dt>펴낸곳<\/dt><dd>출판사 &quot;이름&quot;<\/dd>/);
+  assert.match(read("backFlap.xhtml"), /class="signature">한글 책 &amp; 기록/);
+  assert.match(read("backCover.xhtml"), /한 줄\n&lt;끝&gt;/);
+  assert.match(read("backCover.xhtml"), /class="signature">출판사 &quot;이름&quot;/);
+});
+
+test("외부 설정값을 검증하고 큰 글자와 넓은 여백, 낮은 색 대비를 보정한다", async () => {
+  const unsafe = JSON.parse(
+    '{"font":"__proto__","theme":"night;evil","accent":"#123456;evil","size":"constructor","lineHeight":"evil","chapterBreak":"evil"}',
+  );
+  assert.equal(validSettings({ accent: ["#010203"] }).accent, defaults.accent);
+  assert.equal(validSettings({ accent: { toString: null } }).accent, defaults.accent);
+  const parsed = parseBook(book.source);
+  const sanitized = open(await createEpub(book, parsed, unsafe));
+  assert.doesNotMatch(sanitized.read("book.css"), /evil|__proto__|constructor|NaN|undefined/);
+  assert.doesNotMatch(sanitized.read("images/cover-art.svg"), /evil/);
+  for (const [theme, accent] of [
+    ["white", "#ffffff"],
+    ["night", "#000000"],
+  ]) {
+    const { read } = open(
+      await createEpub(book, parsed, {
+        ...defaults,
+        theme,
+        accent,
+        size: "pocket",
+        margin: 10000,
+        fontSize: 10000,
+        lineHeight: 10,
+      }),
+    );
+    const css = read("book.css");
+    assert.match(css, /padding: 10.14% 14.29%;/);
+    assert.match(css, /padding: 5.07% 7.14%;/);
+    assert.match(css, /font-size: 181.82%;\s+line-height: 2.4;/);
+    assert.ok(css.includes("border-left: 0.14em solid " + accent));
+    assert.notEqual(css.match(/^a \{ color: (#[a-f0-9]+);/m)![1], accent);
+    assert.ok(css.includes(".back-cover { background-color: " + accent));
+    for (const [kind, day, night] of [
+      ["tip", "#237356", "#87d9b9"],
+      ["warning", "#ad4d1a", "#ffbc86"],
+      ["summary", "#435eaa", "#afc2ff"],
+    ]) {
+      const rule = css.split(".callout." + kind + " {")[1].split("}")[0];
+      assert.ok(rule.includes(theme === "night" ? night : day));
+    }
+  }
+});
+
+test("리더가 body 여백을 없애도 판형 내 여백 차이가 남고 작은 화면에서는 줄어든다", async () => {
+  const parsed = parseBook(book.source);
+  for (const mm of [8, 18, 30]) {
+    const { read } = open(
+      await createEpub(book, parsed, {
+        ...defaults,
+        size: "a5",
+        margin: mmToPx(mm),
+      }),
+    );
+    assert.match(read("body.xhtml"), /<div class="page-inset"><p>한 문장 📖<\/p><\/div>/);
+    assert.doesNotMatch(read("frontCover.xhtml"), /page-inset/);
+    const css = read("book.css");
+    assert.match(css, /body \{\s+margin: 0;/);
+    const sides = [...css.matchAll(/\.page-inset \{ padding: [\d.]+% ([\d.]+)%;/g)].map((m) =>
+      Number(m[1]),
+    );
+    assert.deepEqual(
+      sides,
+      [50, 25].map((factor) => Number(((factor * mm) / 148).toFixed(2))),
+    );
+    assert.match(css, /@media \(max-width: 30em\) \{\s+\.page-inset \{ padding:/);
+  }
 });
