@@ -131,6 +131,14 @@ test("MDX 한 줄 제목과 박스, 로컬 그림과 캡션, 업로드 표지 �
   assert.equal(body.match(/images\/image-2.png/g)?.length, 2);
 });
 
+test("리더가 삽화 폭을 줄여도 그림과 캡션이 함께 가운데 정렬된다", async () => {
+  const { read } = open(await createEpub(book, parseBook(book.source), defaults));
+  const css = read("book.css");
+  assert.match(css, /figure \{[^}]*text-align: center;/);
+  assert.match(css, /figure img \{[^}]*margin: 0 auto;/);
+  assert.match(css, /figcaption \{[^}]*text-align: center;/);
+});
+
 test("잘못된 MDX, 외부 이미지 실패와 잘못된 표지는 누락 없이 중단하고 주소는 노출하지 않는다", async () => {
   await assert.rejects(createEpub(book, parseBook("{bad}"), defaults), /원고 형식/);
   const source = "본문\n\n![외부](https://example.org/image.png?private=1)";

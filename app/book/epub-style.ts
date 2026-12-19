@@ -136,8 +136,8 @@ aside.callout > strong { display: block; margin-bottom: 0.65em; }
 ${variants.join("\n")}
 .callout a { color: inherit; }
 img { display: block; max-width: 100%; height: auto; margin: 1em auto; }
-figure { margin: 1.4em 0; }
-figure img { width: 100%; margin: 0; }
+figure { margin: 1.4em 0; text-align: center; }
+figure img { width: 100%; margin: 0 auto; }
 figcaption {
   font-family: ${families.sans}; color: ${muted}; font-size: 0.8em;
   line-height: 1.7; text-align: center; margin-top: 0.7em;
