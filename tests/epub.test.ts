@@ -192,7 +192,11 @@ test("같은 원고에 적용한 판형·여백·서체·크기·줄간격·종�
   assert.match(light, /font-family: "Nanum Myeongjo"/);
   assert.match(light, /font-size: 100%;\s+line-height: 1.75;/);
   assert.match(light, /background-color: #fcf8ed;\s+color: #34362f;/);
-  assert.match(light, /\.prose > \.page-inset > \* \+ h1 \{ page-break-before: always;/);
+  assert.ok(light.includes(".prose > .page-inset > * + h1 { page-break-before: always; break-before: page; }"));
+  assert.match(
+    light,
+    /@media screen \{\s+\.prose\[style\*="column-width"\] > \.page-inset > \* \+ h1 \{ break-before: column; \}/,
+  );
   assert.match(dark, /font-family: "KoPubWorldDotum"/);
   assert.match(dark, /font-size: 127.27%;\s+line-height: 2.1;/);
   assert.match(dark, /background-color: #343631;\s+color: #e7e4da;/);

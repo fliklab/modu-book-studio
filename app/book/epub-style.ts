@@ -91,6 +91,12 @@ export function epubStyle(input: Settings) {
 .callout.${kind} > strong { color: ${readable(color, background)}; font-size: 1em; }`;
   });
 
+  // epub.js paginates by setting an inline column width on the body.
+  const chapterRules = chapterBreak ? `
+.prose > .page-inset > * + h1 { page-break-before: always; break-before: page; }
+@media screen {
+  .prose[style*="column-width"] > .page-inset > * + h1 { break-before: column; }
+}` : "";
   const css = `
 body {
   margin: 0;
@@ -118,7 +124,7 @@ h3 { font-size: 1.15em; margin: 1.5em 0 0.8em; }
 h4, h5, h6 { font-size: 1em; margin: 1em 0 0.6em; }
 .page-inset { padding: ${inset(0.5)}; }
 .prose > .page-inset > :first-child { margin-top: 0; }
-${chapterBreak ? ".prose > .page-inset > * + h1 { page-break-before: always; break-before: page; }" : ""}
+${chapterRules}
 p { margin: 0 0 1em; orphans: 3; widows: 3; }
 a { color: ${emphasis}; text-decoration: underline; }
 blockquote {
