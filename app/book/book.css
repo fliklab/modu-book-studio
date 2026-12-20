@@ -2161,8 +2161,7 @@
   }
 }
 @media (max-width: 560px) {
-  .studio-bar :is(.book-sources-link, .book-import) > span,
-  .studio-bar[data-compact="false"] .book-export-trigger svg {
+  .studio-bar :is(.book-sources-link, .book-import, .book-export-trigger) > span {
     display: none;
   }
 }
