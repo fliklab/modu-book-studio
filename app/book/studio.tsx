@@ -4,6 +4,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -30,6 +31,7 @@ import template from "../../content/book.json";
 import { createBookPatch, createManuscriptDiff, type BookSnapshot } from "./patch";
 import DiffPanel from "./diff-panel";
 import InlineEditor from "./inline-editor";
+import { fitIndex, fitScale, previewSize, zoomSteps } from "./preview";
 import PrintBook from "./print-book";
 import { createEpub, EpubError, epubFilename, epubType } from "./epub";
 import { appendCallout, type CalloutKind } from "./callouts";
@@ -43,6 +45,14 @@ function Icon({
   size = 19,
 }: {
   name:
+    | "single"
+    | "spread"
+    | "jacket"
+    | "sources"
+    | "collapse"
+    | "expand"
+    | "minus"
+    | "plus"
     | "book"
     | "edit"
     | "arrowLeft"
@@ -57,6 +67,14 @@ function Icon({
   size?: number;
 }) {
   const paths: Record<string, ReactNode> = {
+    single: <rect x="5" y="3" width="14" height="18" rx="1.5" />,
+    spread: <path d="M2 4h20v16H2zM12 4v16" />,
+    jacket: <path d="M1 5h22v14H1zM5 5v14M11 5v14M13 5v14M19 5v14" />,
+    sources: <path d="M3 20V5h4v15zm7-16v16h4V4zm6 3 4-1 3 13-4 1z" />,
+    collapse: <path d="m6 15 6-6 6 6" />,
+    expand: <path d="m6 9 6 6 6-6" />,
+    minus: <path d="M5 12h14" />,
+    plus: <path d="M5 12h14M12 5v14" />,
     book: (
       <>
         <path d="M12 5c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1Z" />
@@ -173,7 +191,13 @@ export default function BookStudio() {
   const focusBox = useRef(false);
   const [showSource, setShowSource] = useState(false);
   const [jump, setJump] = useState("");
-  const [scale, setScale] = useState(0.72);
+  const [compact, setCompact] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(true);
+  const [narrow, setNarrow] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const showOutline = narrow ? drawerOpen : outlineOpen;
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [zoom, setZoom] = useState(fitIndex);
   const [turning, setTurning] = useState(false);
   const [jacket, setJacket] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
@@ -225,6 +249,14 @@ export default function BookStudio() {
     leaves[firstVisible]?.kind !== "backCover"
       ? 2
       : 1;
+  const preview = previewSize(
+    paper,
+    spreadWidth,
+    jacket ? settings.spineWidth : undefined,
+  );
+  const scale = fitScale(viewport, preview) * zoomSteps[zoom];
+  const enlarged = zoom > fitIndex;
+  const modeLabel = mode === "read" ? "Edit" : "책으로 읽기";
   const uploadImage = (field: ImageField) => {
     imageTarget.current = field;
     coverRef.current?.click();
@@ -297,25 +329,50 @@ export default function BookStudio() {
   }, [panel]);
 
   useEffect(() => {
-    if (mode !== "read") return;
+    const query = window.matchMedia("(max-width: 800px)");
+    const resize = () => {
+      setNarrow(query.matches);
+      setDrawerOpen(false);
+    };
+    resize();
+    query.addEventListener("change", resize);
+    return () => query.removeEventListener("change", resize);
+  }, []);
+
+  useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const resize = () =>
-      setScale(
-        Math.min(
-          1,
-          Math.max(
-            0.12,
-            (stage.clientWidth - 36) / (paper.width * spreadWidth),
-          ),
-          Math.max(0.3, (stage.clientHeight - 30) / paper.height),
-        ),
-      );
-    resize();
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setViewport({ width, height });
+    });
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [paper, mode, spreadWidth, jacket]);
+  }, [mode]);
+
+  // Page turns start at the leading edge. Zoom around the area being read.
+  const focusPoint = useRef<{ x: number; y: number } | null>(null);
+  function changeZoom(next: number) {
+    const stage = stageRef.current;
+    if (!stage || next === zoom) return;
+    focusPoint.current = {
+      x: (stage.scrollLeft + stage.clientWidth / 2) / stage.scrollWidth,
+      y: (stage.scrollTop + stage.clientHeight / 2) / stage.scrollHeight,
+    };
+    setZoom(next);
+  }
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const point = focusPoint.current;
+    stage.scrollLeft = point
+      ? point.x * stage.scrollWidth - stage.clientWidth / 2
+      : 0;
+    stage.scrollTop = point
+      ? point.y * stage.scrollHeight - stage.clientHeight / 2
+      : 0;
+    focusPoint.current = null;
+  }, [zoom, page, jacket, settings.layout, mode]);
 
   useEffect(() => {
     if (mode !== "read") return;
@@ -388,6 +445,7 @@ export default function BookStudio() {
 
   const go = useCallback(
     (next: number) => {
+      setDrawerOpen(false);
       setJacket(false);
       const target = Math.max(0, Math.min(total - 1, next));
       if (target === page) return;
@@ -411,7 +469,12 @@ export default function BookStudio() {
         closePanel();
         return;
       }
+      if (drawerOpen) {
+        if (e.key === "Escape") setDrawerOpen(false);
+        return;
+      }
       if (
+        (enlarged && e.target === stageRef.current) ||
         mode !== "read" ||
         jacket ||
         panel ||
@@ -443,6 +506,8 @@ export default function BookStudio() {
     return () => window.removeEventListener("keydown", keyboard);
   }, [
     go,
+    drawerOpen,
+    enlarged,
     page,
     mode,
     panel,
@@ -648,9 +713,9 @@ export default function BookStudio() {
     }
   }
   const variables = {
+    "--book-bar-height": compact ? "42px" : "56px",
     "--book-accent": settings.accent,
     "--paper-width": `${paper.width}px`,
-    "--book-ratio": paper.width / paper.height,
     "--paper-height": `${paper.height}px`,
     "--book-font": fonts[settings.font as keyof typeof fonts].value,
     "--book-font-size": `${settings.fontSize}px`,
@@ -683,7 +748,7 @@ export default function BookStudio() {
     </>
   );
   const header = (
-    <header className="book-topbar">
+    <header className="book-topbar studio-bar" data-compact={compact}>
       <title>{title ? `${title} — 모두의 책공방` : "모두의 책공방"}</title>
       <button
         className="book-brand"
@@ -699,22 +764,47 @@ export default function BookStudio() {
         </span>
       </button>
       <div className="book-top-title">
-        {title}
+        <strong>{title}</strong>
         <span>{book.author}</span>
       </div>
       <div className="book-top-actions">
-        <Link href="/sources" className="book-text-button book-sources-link">
-          책의 재료
+        <Link
+          href="/sources"
+          className="book-text-button book-sources-link"
+          aria-label="책의 재료"
+        >
+          <Icon name="sources" />
+          <span>책의 재료</span>
         </Link>
         <button
-          className="book-text-button"
+          className="book-text-button book-import"
           aria-label="불러오기"
           onClick={() => fileRef.current?.click()}
         >
           <Icon name="upload" />
           <span>불러오기</span>
         </button>
+        {mode === "read" && (
+          <>
+            <button
+              className="book-text-button book-epub"
+              aria-label="EPUB 저장"
+              disabled={!ready || exporting}
+              onClick={downloadEpub}
+            >
+              <Icon name="download" />
+              <span>EPUB</span>
+            </button>
+            <PrintBook
+              book={book}
+              settings={settings}
+              leaves={leaves}
+              measured={measured}
+            />
+          </>
+        )}
         <button
+          aria-label={modeLabel}
           className={`book-mode-button ${mode === "edit" ? "selected" : ""}`}
           onClick={() => {
             setMode(mode === "read" ? "edit" : "read");
@@ -722,7 +812,15 @@ export default function BookStudio() {
           }}
         >
           <Icon name={mode === "read" ? "edit" : "book"} />
-          <span>{mode === "read" ? "Edit" : "책으로 읽기"}</span>
+          <span>{modeLabel}</span>
+        </button>
+        <button
+          className="book-bar-toggle"
+          aria-expanded={!compact}
+          aria-label={compact ? "상단 펼치기" : "상단 접기"}
+          onClick={() => setCompact((value) => !value)}
+        >
+          <Icon name={compact ? "expand" : "collapse"} />
         </button>
       </div>
     </header>
@@ -857,18 +955,40 @@ export default function BookStudio() {
     );
 
   return (
-    <div className="book-app" style={variables} data-theme={settings.theme}>
+    <div
+      className="book-app book-reader"
+      style={variables}
+      data-theme={settings.theme}
+    >
       {hiddenInputs}
       {header}
-      <main
-        className={`book-reading ${settings.layout === "spread" || jacket ? "book-wide-reading" : ""}`}
-      >
+      <main className="book-reading" data-outline={showOutline}>
+        {drawerOpen && (
+          <div
+            className="book-drawer-shade"
+            onClick={() => setDrawerOpen(false)}
+          />
+        )}
         <nav className="book-outline" aria-label="책 목차">
           <div className="book-outline-heading">
-            CONTENTS
+            <button
+              className="book-outline-toggle"
+              aria-expanded={showOutline}
+              aria-controls="book-chapters"
+              aria-label={showOutline ? "목차 접기" : "목차 열기"}
+              onClick={() =>
+                narrow
+                  ? setDrawerOpen(!drawerOpen)
+                  : setOutlineOpen(!outlineOpen)
+              }
+            >
+              <Icon name={showOutline ? "arrowLeft" : "list"} size={17} />
+              {showOutline ? "목차 접기" : "목차"}
+            </button>
             <button
               aria-label="전체 페이지 보기"
               onClick={() => {
+                setDrawerOpen(false);
                 setPanel(true);
                 setTab("pages");
               }}
@@ -876,103 +996,67 @@ export default function BookStudio() {
               <Icon name="list" size={16} />
             </button>
           </div>
-          <button className={page === 0 ? "active" : ""} onClick={() => go(0)}>
-            <span>00</span>앞표지
-          </button>
-          {parsed.headings
-            .filter((h) => h.depth === 1)
-            .map((h, i) => (
-              <button
-                className={
-                  leaves[page]?.kind === "body" &&
-                  page >= (headingPages[h.id] ?? bodyStart) &&
-                  page <
-                    (headingPages[
-                      parsed.headings.filter((x) => x.depth === 1)[i + 1]?.id
-                    ] || total)
-                    ? "active"
-                    : ""
-                }
-                key={h.id}
-                onClick={() => go(headingPages[h.id] ?? bodyStart)}
-              >
-                <span>{String(i + 1).padStart(2, "0")}</span>
-                {h.title}
-              </button>
-            ))}
-          <button
-            onClick={() => {
-              setMode("edit");
-              setShowSource(false);
-            }}
-          >
-            겉장과 출간정보 편집 ↗
-          </button>
-          <div className="book-outline-bottom">
-            <span>{book.publisher}</span>
-            <span>{book.year} EDITION</span>
+          <div id="book-chapters" hidden={!showOutline}>
+            <button
+              className={page === 0 ? "active" : ""}
+              onClick={() => go(0)}
+            >
+              <span>00</span>앞표지
+            </button>
+            {parsed.headings
+              .filter((h) => h.depth === 1)
+              .map((h, i) => (
+                <button
+                  className={
+                    leaves[page]?.kind === "body" &&
+                    page >= (headingPages[h.id] ?? bodyStart) &&
+                    page <
+                      (headingPages[
+                        parsed.headings.filter((x) => x.depth === 1)[i + 1]?.id
+                      ] || total)
+                      ? "active"
+                      : ""
+                  }
+                  key={h.id}
+                  onClick={() => go(headingPages[h.id] ?? bodyStart)}
+                >
+                  <span>{String(i + 1).padStart(2, "0")}</span>
+                  {h.title}
+                </button>
+              ))}
+            <div className="book-outline-bottom">
+              <span>{book.publisher}</span>
+              <span>{book.year} EDITION</span>
+            </div>
           </div>
         </nav>
-        <section className="book-desk" aria-label="책 읽기">
-          <div className="book-reading-tools">
-            <div className="book-view-modes" aria-label="책 보기 방식">
-              <button
-                aria-pressed={!jacket && settings.layout === "single"}
-                onClick={() => {
-                  setJacket(false);
-                  update("layout", "single");
-                }}
-              >
-                한 페이지
-              </button>
-              <button
-                aria-pressed={!jacket && settings.layout === "spread"}
-                onClick={() => {
-                  setJacket(false);
-                  update("layout", "spread");
-                }}
-              >
-                양쪽 페이지
-              </button>
-              <button aria-pressed={jacket} onClick={() => setJacket(true)}>
-                겉장 펼침
-              </button>
-            </div>
-            <div className="book-export-tools">
-              <button
-                type="button"
-                aria-label="EPUB 저장"
-                title="EPUB 저장"
-                disabled={!ready || exporting}
-                onClick={downloadEpub}
-              >
-                EPUB
-              </button>
-              <PrintBook book={book} settings={settings} leaves={leaves} measured={measured} />
-            </div>
-          </div>
+        <section className="book-desk" aria-label="책 읽기" inert={drawerOpen}>
           <div className="book-reading-label">
             <span>{active}</span>
-            <span>
-              {paper.name} · {Math.round(scale * 100)}%
-            </span>
+            <span>{paper.name}</span>
           </div>
           <div
             ref={stageRef}
-            className={`book-stage ${jacket ? "book-jacket-stage" : ""}`}
+            className="book-stage"
+            tabIndex={enlarged ? 0 : undefined}
+            aria-label="책 미리보기"
             onTouchStart={(e) => {
-              touchStart.current = {
-                x: e.touches[0].clientX,
-                y: e.touches[0].clientY,
-              };
+              touchStart.current =
+                !enlarged && !jacket && e.touches.length === 1
+                  ? { x: e.touches[0].clientX, y: e.touches[0].clientY }
+                  : null;
+            }}
+            onTouchCancel={() => {
+              touchStart.current = null;
             }}
             onTouchEnd={(e) => {
-              if (jacket || !touchStart.current) return;
-              const dx = e.changedTouches[0].clientX - touchStart.current.x;
-              const dy = e.changedTouches[0].clientY - touchStart.current.y;
+              const start = touchStart.current;
+              touchStart.current = null;
+              if (!start || enlarged || jacket || e.touches.length) return;
+              const dx = e.changedTouches[0].clientX - start.x;
+              const dy = e.changedTouches[0].clientY - start.y;
               if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5)
                 go(dx < 0 ? lastVisible + 1 : firstVisible - 1);
-              touchStart.current = null;
             }}
           >
             <div className="book-measure" aria-hidden="true" inert>
@@ -984,153 +1068,195 @@ export default function BookStudio() {
                 {content}
               </div>
             </div>
-            {jacket ? (
-              <JacketPreview book={book} spineWidth={settings.spineWidth} />
-            ) : (
+            <div
+              className="book-preview-frame"
+              style={{
+                width: preview.width * scale,
+                height: preview.height * scale,
+              }}
+            >
               <div
-                className={`book-open-spread ${spreadWidth === 2 ? "is-spread" : ""} ${turning ? "turning" : ""}`}
-                style={{
-                  width: paper.width * scale * spreadWidth,
-                  height: paper.height * scale,
-                }}
+                className="book-preview"
+                style={{ ...preview, transform: `scale(${scale})` }}
               >
-                {visible.map((index) => {
-                  const leaf = leaves[index];
-                  return (
-                    <div
-                      key={index}
-                      className="book-paper-wrap"
-                      style={{
-                        width: paper.width * scale,
-                        height: paper.height * scale,
-                      }}
-                    >
-                      <article
-                        className={`book-paper ${leaf.kind === "frontCover" || leaf.kind === "backCover" ? "is-cover" : ""}`}
-                        style={{ transform: `scale(${scale})` }}
-                        aria-label={`${index + 1} / ${total} · ${leaf.label}`}
-                      >
-                        {leaf.kind !== "body" ? (
-                          <BookFace book={book} kind={leaf.kind} />
-                        ) : (
-                          <div className="book-page-interior">
-                            <div className="book-running-head">
-                              <span>{title}</span>
-                              <span>{book.author}</span>
-                            </div>
-                            <div
-                              className="book-page-clip"
-                              style={{ width, height }}
-                            >
-                              <div
-                                className={`book-prose book-columns ${settings.chapterBreak ? "chapter-break" : ""}`}
-                                onFocusCapture={(e) => {
-                                  if (!(e.target instanceof HTMLElement))
-                                    return;
-                                  const container = e.currentTarget;
-                                  const offset =
-                                    (e.target.getBoundingClientRect().left -
-                                      container.getBoundingClientRect().left) /
-                                    (scale * (width + 48));
-                                  const target =
-                                    bodyStart + Math.floor(offset + 0.01);
-                                  if (!visible.includes(target)) go(target);
-                                }}
-                                style={{
-                                  width,
-                                  height,
-                                  columnWidth: width,
-                                  transform: `translateX(-${(leaf.bodyIndex ?? 0) * (width + 48)}px)`,
-                                }}
-                              >
-                                {renderBook(
-                                  parsed.tree,
-                                  "root",
-                                  `leaf-${index}-`,
-                                )}
-                              </div>
-                            </div>
-                            <div className="book-page-footer">
-                              <span>{book.publisher}</span>
-                              <span>
-                                {String((leaf.bodyIndex ?? 0) + 1).padStart(
-                                  2,
-                                  "0",
-                                )}
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                      </article>
-                    </div>
-                  );
-                })}
-                {spreadWidth === 2 && visible.length === 1 && (
+                {jacket ? (
+                  <JacketPreview book={book} spineWidth={settings.spineWidth} />
+                ) : (
                   <div
-                    className="book-blank-leaf"
-                    style={{
-                      width: paper.width * scale,
-                      height: paper.height * scale,
-                    }}
-                    aria-hidden="true"
-                  />
+                    className={`book-open-spread ${spreadWidth === 2 ? "is-spread" : ""} ${turning ? "turning" : ""}`}
+                  >
+                    {visible.map((index) => {
+                      const leaf = leaves[index];
+                      return (
+                        <div key={index} className="book-paper-wrap">
+                          <article
+                            className={`book-paper ${leaf.kind === "frontCover" || leaf.kind === "backCover" ? "is-cover" : ""}`}
+                            aria-label={`${index + 1} / ${total} · ${leaf.label}`}
+                          >
+                            {leaf.kind !== "body" ? (
+                              <BookFace book={book} kind={leaf.kind} />
+                            ) : (
+                              <div className="book-page-interior">
+                                <div className="book-running-head">
+                                  <span>{title}</span>
+                                  <span>{book.author}</span>
+                                </div>
+                                <div
+                                  className="book-page-clip"
+                                  style={{ width, height }}
+                                >
+                                  <div
+                                    className={`book-prose book-columns ${settings.chapterBreak ? "chapter-break" : ""}`}
+                                    onFocusCapture={(e) => {
+                                      if (!(e.target instanceof HTMLElement))
+                                        return;
+                                      const container = e.currentTarget;
+                                      const offset =
+                                        (e.target.getBoundingClientRect().left -
+                                          container.getBoundingClientRect()
+                                            .left) /
+                                        (scale * (width + 48));
+                                      const target =
+                                        bodyStart + Math.floor(offset + 0.01);
+                                      if (!visible.includes(target)) go(target);
+                                    }}
+                                    style={{
+                                      width,
+                                      height,
+                                      columnWidth: width,
+                                      transform: `translateX(-${(leaf.bodyIndex ?? 0) * (width + 48)}px)`,
+                                    }}
+                                  >
+                                    {renderBook(
+                                      parsed.tree,
+                                      "root",
+                                      `leaf-${index}-`,
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="book-page-footer">
+                                  <span>{book.publisher}</span>
+                                  <span>
+                                    {String((leaf.bodyIndex ?? 0) + 1).padStart(
+                                      2,
+                                      "0",
+                                    )}
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                          </article>
+                        </div>
+                      );
+                    })}
+                    {spreadWidth === 2 && visible.length === 1 && (
+                      <div className="book-blank-leaf" aria-hidden="true" />
+                    )}
+                  </div>
                 )}
               </div>
-            )}
+            </div>
           </div>
-          <div className="book-pagination" hidden={jacket}>
-            <button
-              aria-label="이전 페이지"
-              disabled={firstVisible === 0}
-              onClick={() => go(firstVisible - 1)}
-            >
-              <Icon name="arrowLeft" />
-            </button>
-            <span aria-live="polite">
-              <strong>{pageDisplay}</strong>
-              <i />
-              {String(total).padStart(2, "0")}
-            </span>
-            <button
-              aria-label="다음 페이지"
-              disabled={lastVisible >= total - 1}
-              onClick={() => go(lastVisible + 1)}
-            >
-              <Icon name="arrowRight" />
-            </button>
-          </div>
-          <p className="book-keyboard-hint">
-            {jacket
-              ? "뒷날개 · 뒷표지 · 책등 · 앞표지 · 앞날개 — 좁은 화면에서는 옆으로 스크롤하세요"
-              : "← → 방향키로 천천히 넘겨보세요"}
-          </p>
         </section>
-        <div className="book-side-note">A LITTLE SPACE FOR YOUR STORY</div>
       </main>
-      <footer className="book-status">
-        <span>
-          <i />
-          {saveState}
-        </span>
-        <button onClick={() => download("book")}>
-          <Icon name="download" size={15} />책 내보내기
+      <footer className="book-reading-tools" aria-label="읽기 도구">
+        <div className="book-status">
+          <span>
+            <i />
+            {saveState}
+          </span>
+          <button aria-label="책 내보내기" onClick={() => download("book")}>
+            <Icon name="download" size={17} />
+            <span>책 내보내기</span>
+          </button>
+        </div>
+        <div className="book-view-modes" role="group" aria-label="책 보기 방식">
+          {(
+            [
+              ["single", "한 페이지"],
+              ["spread", "양쪽 페이지"],
+              ["jacket", "겉장 펼침"],
+            ] as const
+          ).map(([view, label]) => (
+            <button
+              key={view}
+              aria-label={label}
+              aria-pressed={
+                jacket ? view === "jacket" : settings.layout === view
+              }
+              onClick={() => {
+                setJacket(view === "jacket");
+                if (view !== "jacket") update("layout", view);
+              }}
+            >
+              <Icon name={view} size={17} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="book-pagination">
+          {jacket ? (
+            <span>겉장 펼침</span>
+          ) : (
+            <>
+              <button
+                aria-label="이전 페이지"
+                disabled={firstVisible === 0}
+                onClick={() => go(firstVisible - 1)}
+              >
+                <Icon name="arrowLeft" />
+              </button>
+              <span aria-live="polite">
+                <strong>{pageDisplay}</strong>
+                <i />
+                {String(total).padStart(2, "0")}
+              </span>
+              <button
+                aria-label="다음 페이지"
+                disabled={lastVisible >= total - 1}
+                onClick={() => go(lastVisible + 1)}
+              >
+                <Icon name="arrowRight" />
+              </button>
+            </>
+          )}
+        </div>
+        <div className="book-zoom" role="group" aria-label="미리보기 배율">
+          <button
+            aria-label="축소"
+            disabled={zoom === 0}
+            onClick={() => changeZoom(zoom - 1)}
+          >
+            <Icon name="minus" />
+          </button>
+          <output>{Math.round(scale * 100)}%</output>
+          <button
+            aria-label="확대"
+            disabled={zoom === zoomSteps.length - 1}
+            onClick={() => changeZoom(zoom + 1)}
+          >
+            <Icon name="plus" />
+          </button>
+          <button
+            aria-label="맞춤"
+            aria-pressed={zoom === fitIndex}
+            onClick={() => changeZoom(fitIndex)}
+          >
+            맞춤
+          </button>
+        </div>
+        <button
+          ref={triggerRef}
+          className="book-controls-trigger"
+          aria-label="책 설정 패널 열기"
+          aria-expanded={panel}
+          aria-controls="book-control-panel"
+          onClick={() => setPanel(true)}
+        >
+          <Icon name="settings" />
+          <span>책 설정</span>
         </button>
       </footer>
-      <button
-        ref={triggerRef}
-        className={`book-controls-trigger ${panel ? "is-open" : ""}`}
-        aria-label="책 설정 패널 열기"
-        aria-expanded={panel}
-        aria-controls="book-control-panel"
-        onClick={() => setPanel((v) => !v)}
-      >
-        <span>
-          {jacket ? "겉장" : pageDisplay}
-          <span>{jacket ? "" : ` / ${total}`}</span>
-        </span>
-        <i />
-        <Icon name="settings" />
-      </button>
       {panel && (
         <>
           <div className="book-panel-shade" onClick={closePanel} />

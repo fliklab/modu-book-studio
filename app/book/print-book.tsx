@@ -209,14 +209,18 @@ export default function PrintBook(props: PrintProps) {
     <>
       <button
         type="button"
-        className="book-print-trigger"
+        className="book-text-button book-print-trigger"
+        aria-label="인쇄"
         disabled={!props.measured || !props.leaves.length}
         aria-haspopup="dialog"
         onClick={(event) =>
           setApp(event.currentTarget.closest<HTMLElement>(".book-app"))
         }
       >
-        인쇄
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 8V3h12v5M6 17H2V8h20v9h-4M6 14h12v7H6zM17 11h2" />
+        </svg>
+        <span>인쇄</span>
       </button>
       {app &&
         createPortal(

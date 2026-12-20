@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import BookStudio from "./studio";
 import "./book.css";
+import "./editor-density.css";
 
 export const metadata: Metadata = {
   description:

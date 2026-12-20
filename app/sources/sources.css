@@ -839,11 +839,16 @@
   .source-filters button {
     padding: 8px 10px;
   }
-  .sources-view-controls {
-    justify-content: space-between;
+  .source-search {
+    flex: 1;
+    min-width: 0;
   }
   .source-search input {
-    width: 150px;
+    flex: 1;
+  }
+  .source-view-switch {
+    flex: none;
+    white-space: nowrap;
   }
   .source-graph > svg {
     height: 400px;

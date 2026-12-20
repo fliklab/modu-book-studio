@@ -101,61 +101,55 @@ export function JacketPreview({
 }) {
   return (
     <div
-      className="book-jacket-scroll"
-      tabIndex={0}
-      aria-label="책 겉장 펼침. 좁은 화면에서는 가로로 스크롤할 수 있습니다."
+      className="book-jacket"
+      style={{ gridTemplateColumns: `.45fr 1fr ${spineWidth}px 1fr .45fr` }}
     >
-      <div
-        className="book-jacket"
-        style={{ gridTemplateColumns: `.45fr 1fr ${spineWidth}px 1fr .45fr` }}
-      >
-        {(
-          ["backFlap", "backCover", "spine", "frontCover", "frontFlap"] as const
-        ).map((kind) => (
-          <section
-            key={kind}
-            className={`book-jacket-part ${kind === "spine" ? "book-jacket-spine" : ""}`}
-            aria-label={
-              kind === "spine"
-                ? "책등"
-                : kind === "frontCover"
-                  ? "앞표지"
-                  : kind === "backCover"
-                    ? "뒷표지"
-                    : kind === "frontFlap"
-                      ? "앞날개"
-                      : "뒷날개"
-            }
-          >
-            {kind === "spine" ? (
-              book.spineImage ? (
-                <img src={book.spineImage} alt="책등" />
-              ) : (
-                <div>
-                  <strong>
-                    {book.spineText || book.title.replace(/\n/g, " ")}
-                  </strong>
-                  <span>{book.author}</span>
-                  <small>{book.publisher}</small>
-                </div>
-              )
+      {(
+        ["backFlap", "backCover", "spine", "frontCover", "frontFlap"] as const
+      ).map((kind) => (
+        <section
+          key={kind}
+          className={`book-jacket-part ${kind === "spine" ? "book-jacket-spine" : ""}`}
+          aria-label={
+            kind === "spine"
+              ? "책등"
+              : kind === "frontCover"
+                ? "앞표지"
+                : kind === "backCover"
+                  ? "뒷표지"
+                  : kind === "frontFlap"
+                    ? "앞날개"
+                    : "뒷날개"
+          }
+        >
+          {kind === "spine" ? (
+            book.spineImage ? (
+              <img src={book.spineImage} alt="책등" />
             ) : (
-              <BookFace book={book} kind={kind} />
-            )}
-            <span className="book-jacket-label">
-              {kind === "spine"
-                ? "책등"
-                : kind === "frontCover"
-                  ? "앞표지"
-                  : kind === "backCover"
-                    ? "뒷표지"
-                    : kind === "frontFlap"
-                      ? "앞날개"
-                      : "뒷날개"}
-            </span>
-          </section>
-        ))}
-      </div>
+              <div>
+                <strong>
+                  {book.spineText || book.title.replace(/\n/g, " ")}
+                </strong>
+                <span>{book.author}</span>
+                <small>{book.publisher}</small>
+              </div>
+            )
+          ) : (
+            <BookFace book={book} kind={kind} />
+          )}
+          <span className="book-jacket-label">
+            {kind === "spine"
+              ? "책등"
+              : kind === "frontCover"
+                ? "앞표지"
+                : kind === "backCover"
+                  ? "뒷표지"
+                  : kind === "frontFlap"
+                    ? "앞날개"
+                    : "뒷날개"}
+          </span>
+        </section>
+      ))}
     </div>
   );
 }
