@@ -33,6 +33,7 @@ import DiffPanel from "./diff-panel";
 import InlineEditor from "./inline-editor";
 import { fitIndex, fitScale, previewSize, zoomSteps } from "./preview";
 import PrintBook from "./print-book";
+import ExportMenu from "./export-menu";
 import { createEpub, EpubError, epubFilename, epubType } from "./epub";
 import { appendCallout, type CalloutKind } from "./callouts";
 import { BookHeading, FontPicker, ManuscriptTools } from "./editor-tools";
@@ -184,6 +185,8 @@ export default function BookStudio() {
   const [ready, setReady] = useState(false);
   const [saveState, setSaveState] = useState("이 브라우저에 자동 저장");
   const [exporting, setExporting] = useState(false);
+  const [printTarget, setPrintTarget] = useState<"pdf" | "print" | null>(null);
+  const addressDialog = useRef<HTMLDialogElement>(null);
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState(initialBook.source);
   const [editorRevision, setEditorRevision] = useState(0);
@@ -692,6 +695,20 @@ export default function BookStudio() {
         : "원고를 내보냈습니다.",
     );
   }
+  async function copyAddress() {
+    const address = window.location.href;
+    try {
+      await navigator.clipboard.writeText(address);
+      toast("현재 주소를 복사했습니다. 이 브라우저에 저장한 원고는 공유되지 않습니다.");
+    } catch {
+      const dialog = addressDialog.current;
+      if (!dialog) return;
+      const field = dialog.querySelector("input")!;
+      field.value = address;
+      dialog.showModal();
+      field.select();
+    }
+  }
   async function copySettings() {
     const value = JSON.stringify(
       {
@@ -709,7 +726,7 @@ export default function BookStudio() {
       await navigator.clipboard.writeText(value);
       toast("현재 설정을 복사했습니다.");
     } catch {
-      toast("클립보드에 접근할 수 없습니다. 책 내보내기를 이용해 주세요.");
+      toast("클립보드에 접근할 수 없습니다. 상단 내보내기에서 JSON 저장을 선택하세요.");
     }
   }
   const variables = {
@@ -785,23 +802,19 @@ export default function BookStudio() {
           <span>불러오기</span>
         </button>
         {mode === "read" && (
-          <>
-            <button
-              className="book-text-button book-epub"
-              aria-label="EPUB 저장"
-              disabled={!ready || exporting}
-              onClick={downloadEpub}
-            >
-              <Icon name="download" />
-              <span>EPUB</span>
-            </button>
-            <PrintBook
-              book={book}
-              settings={settings}
-              leaves={leaves}
-              measured={measured}
-            />
-          </>
+          <ExportMenu
+            ready={ready}
+            exporting={exporting}
+            printable={ready && measured && leaves.length > 0}
+            onOpen={() => {
+              setNotice("");
+              setDrawerOpen(false);
+            }}
+            onJson={() => download("book")}
+            onEpub={downloadEpub}
+            onPrint={setPrintTarget}
+            onCopy={copyAddress}
+          />
         )}
         <button
           aria-label={modeLabel}
@@ -971,6 +984,7 @@ export default function BookStudio() {
         )}
         <nav className="book-outline" aria-label="책 목차">
           <div className="book-outline-heading">
+            {showOutline && <span>목차</span>}
             <button
               className="book-outline-toggle"
               aria-expanded={showOutline}
@@ -983,17 +997,6 @@ export default function BookStudio() {
               }
             >
               <Icon name={showOutline ? "arrowLeft" : "list"} size={17} />
-              {showOutline ? "목차 접기" : "목차"}
-            </button>
-            <button
-              aria-label="전체 페이지 보기"
-              onClick={() => {
-                setDrawerOpen(false);
-                setPanel(true);
-                setTab("pages");
-              }}
-            >
-              <Icon name="list" size={16} />
             </button>
           </div>
           <div id="book-chapters" hidden={!showOutline}>
@@ -1165,10 +1168,6 @@ export default function BookStudio() {
             <i />
             {saveState}
           </span>
-          <button aria-label="책 내보내기" onClick={() => download("book")}>
-            <Icon name="download" size={17} />
-            <span>책 내보내기</span>
-          </button>
         </div>
         <div className="book-view-modes" role="group" aria-label="책 보기 방식">
           {(
@@ -1257,6 +1256,36 @@ export default function BookStudio() {
           <span>책 설정</span>
         </button>
       </footer>
+      {printTarget && (
+        <PrintBook
+          target={printTarget}
+          book={book}
+          settings={settings}
+          leaves={leaves}
+          measured={measured}
+          onClose={() => setPrintTarget(null)}
+        />
+      )}
+      <dialog
+        ref={addressDialog}
+        className="book-address-dialog"
+        aria-labelledby="book-address-title"
+        aria-describedby="book-address-help"
+      >
+        <h2 id="book-address-title">주소 복사</h2>
+        <p id="book-address-help">
+          자동 복사에 실패했습니다. 아래 주소를 직접 복사하세요.
+          이 브라우저에 저장한 원고는 공유되지 않습니다.
+        </p>
+        <input
+          aria-label="현재 페이지 주소"
+          readOnly
+          onFocus={(event) => event.target.select()}
+        />
+        <form method="dialog">
+          <button className="book-mode-button">닫기</button>
+        </form>
+      </dialog>
       {panel && (
         <>
           <div className="book-panel-shade" onClick={closePanel} />

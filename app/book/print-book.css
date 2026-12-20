@@ -1,3 +1,4 @@
+.book-address-dialog,
 .book-print-dialog {
   margin: auto;
   width: min(400px, calc(100% - 24px));
@@ -11,9 +12,11 @@
   line-height: 1.6;
   word-break: keep-all;
 }
+.book-address-dialog::backdrop,
 .book-print-dialog::backdrop {
   background: rgb(0 0 0 / 35%);
 }
+.book-address-dialog h2,
 .book-print-dialog h2 {
   font-size: 20px;
   font-weight: 700;
