@@ -34,6 +34,18 @@ function revealLine(field: HTMLElement, rect: DOMRect) {
   return rect.y + rect.height / 2 - (window.scrollY - before);
 }
 
+// A joined paragraph may span both edges of the viewport. Scrolling the
+// entire element into view then does nothing, even with its caret obscured.
+export function revealInlineCaret(field: HTMLElement, selection: Selection) {
+  const range = selection.getRangeAt(0);
+  // At an exact wrap, keep both possible visual positions in view.
+  const rects = Array.from(range.getClientRects()).filter(rect => rect.height);
+  if (!rects.length) return revealLine(field, caretRect(field, range, lines(field)));
+  const top = Math.min(...rects.map(rect => rect.top));
+  const bottom = Math.max(...rects.map(rect => rect.bottom));
+  revealLine(field, new DOMRect(0, top, 0, bottom - top));
+}
+
 // Each formatted run is its own editing host. Look past runs on this same
 // line and find the closest editable position on the adjoining visual line.
 function verticalTarget(next: () => HTMLElement | null, caret: DOMRect, forward: boolean) {
@@ -118,6 +130,6 @@ export function moveInlineCaret(event: KeyboardEvent<HTMLElement>) {
     event.preventDefault();
     target.focus({ preventScroll: true });
     placeAtEdge(selection, target, forward);
-    revealLine(target, caretRect(target, selection.getRangeAt(0), lines(target)));
+    revealInlineCaret(target, selection);
   }
 }

@@ -6,7 +6,7 @@ import BlockInsertMenu from "./block-insert-menu";
 import { calloutPlaceholder, calloutTypes } from "./callouts";
 import { renderBook, type AstNode, type TextEditor } from "./content";
 import { InlineHistory, type InlineCaret } from "./inline-history";
-import { moveInlineCaret } from "./inline-navigation";
+import { moveInlineCaret, revealInlineCaret } from "./inline-navigation";
 import { InlineDraft, insertedBlockIndex, isCalloutBlock, isPlainParagraph, type ParagraphAction } from "./inline-source";
 
 function readText(element: HTMLElement) {
@@ -29,6 +29,18 @@ function splitAtCaret(element: HTMLElement) {
   if (element.childElementCount && element.textContent !== value) return;
   const offset = before.toString().length;
   return { left: value.slice(0, offset), right: value.slice(offset) };
+}
+
+// Text, links and emphasis have separate editing hosts. A host edge is not
+// a paragraph edge if another run, image, line break or code span follows it.
+function atParagraphEdge(element: HTMLElement, forward: boolean) {
+  const paragraph = element.closest("[data-inline-block] > p");
+  if (!paragraph) return false;
+  for (let run = element; run !== paragraph; run = run.parentElement!) {
+    if (forward ? run.nextSibling : run.previousSibling) return false;
+  }
+  const parts = splitAtCaret(element);
+  return !!parts && !(forward ? parts.right : parts.left);
 }
 
 type InsertMenu = {
@@ -228,6 +240,10 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
         selection?.setBaseAndExtent(text, start, text, Math.min(caret?.end ?? start, max));
       }
       history.lastCaret = caretIn(target);
+      if (selection?.isCollapsed && selection.rangeCount && target.textContent) {
+        revealInlineCaret(target, selection);
+        return;
+      }
     }
     target?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [draft, toolbar, history]);
@@ -278,6 +294,21 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
       change({ type: "delete", index }, caretIn(element), true);
       return true;
     }
+    if (key === "Backspace" || key === "Delete") {
+      const forward = key === "Delete";
+      if (node.type !== "paragraph" || !atParagraphEdge(element, forward)) return false;
+      const left = forward ? index : index - 1;
+      const joined = draft.join(left);
+      if (!joined) return false;
+      const { field, offset } = joined;
+      history.record(currentSource.current, caretIn(element));
+      focus.current = {
+        index: left,
+        caret: { index: left, field, start: offset, end: offset },
+      };
+      replace(joined.draft);
+      return true;
+    }
     if (key !== "Enter") return false;
     const parts = isPlainParagraph(node) && splitAtCaret(element);
     const selection = window.getSelection();
@@ -291,23 +322,35 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
       caret: caretIn(element),
     });
     return true;
-  }, [change, draft]);
+  }, [change, draft, history, replace]);
 
   useLayoutEffect(() => {
     const root = container.current;
     if (!editing || !root) return;
-    function undo() {
-      const step = history.undo();
+    function restore(redo: boolean) {
+      const active = document.activeElement;
+      const caret = active instanceof HTMLElement && active.matches(".book-inline-text")
+        ? caretIn(active) : history.lastCaret;
+      const step = redo ? history.redo(currentSource.current, caret)
+        : history.undo(currentSource.current, caret);
       if (!step) return;
       focus.current = { index: step.caret?.index ?? 0, caret: step.caret };
       replace(new InlineDraft(step.source, format));
     }
+    let modified = false;
     function shortcut(event: KeyboardEvent) {
-      if (event.isComposing || composing.current || event.keyCode === 229 ||
-          event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey) ||
-          (event.key.toLowerCase() !== "z" && event.code !== "KeyZ")) return;
+      modified = event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
+      if (event.defaultPrevented || event.isComposing || composing.current || event.keyCode === 229 ||
+          event.altKey || !(event.ctrlKey || event.metaKey)) return;
+      const z = event.key.toLowerCase() === "z" || event.code === "KeyZ";
+      const y = event.ctrlKey && !event.metaKey && !event.shiftKey &&
+        (event.key.toLowerCase() === "y" || event.code === "KeyY");
+      if (!z && !y) return;
       event.preventDefault();
-      undo();
+      restore(y || event.shiftKey);
+    }
+    function release() {
+      modified = false;
     }
     // React's synthetic beforeinput omits inputType. Virtual keyboards can
     // dispatch these commands without a corresponding hardware keydown.
@@ -315,24 +358,27 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
       const element = event.target;
       if (!(element instanceof HTMLElement) || !element.matches(".book-inline-text") ||
           event.isComposing || composing.current) return;
-      if (event.cancelable && event.inputType === "historyUndo") {
+      if (event.cancelable && (event.inputType === "historyUndo" || event.inputType === "historyRedo")) {
         event.preventDefault();
-        undo();
+        restore(event.inputType === "historyRedo");
         return;
       }
       const key = event.inputType === "insertParagraph" ? "Enter"
-        : event.inputType === "deleteContentBackward" ? "Backspace" : null;
-      if (key && event.cancelable && command(element, key)) {
+        : event.inputType === "deleteContentBackward" ? "Backspace"
+        : event.inputType === "deleteContentForward" ? "Delete" : null;
+      if (!modified && key && event.cancelable && command(element, key)) {
         event.preventDefault();
         return;
       }
       beforeInput.current = caretIn(element);
     }
     root.addEventListener("keydown", shortcut);
+    root.addEventListener("keyup", release);
     toolbar?.addEventListener("keydown", shortcut);
     root.addEventListener("beforeinput", before);
     return () => {
       root.removeEventListener("keydown", shortcut);
+      root.removeEventListener("keyup", release);
       toolbar?.removeEventListener("keydown", shortcut);
       root.removeEventListener("beforeinput", before);
     };
@@ -395,7 +441,7 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
               if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
               moveInlineCaret(event);
               if (event.defaultPrevented || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return;
-              if ((event.key === "Enter" || event.key === "Backspace") &&
+              if ((event.key === "Enter" || event.key === "Backspace" || event.key === "Delete") &&
                   command(event.currentTarget, event.key)) event.preventDefault();
             }}
           >{text}</span>
