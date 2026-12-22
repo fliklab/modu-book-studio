@@ -193,6 +193,7 @@ export default function BookStudio() {
   const documentRef = useRef<HTMLDivElement>(null);
   const focusBox = useRef(false);
   const [showSource, setShowSource] = useState(false);
+  const [paragraphTools, setParagraphTools] = useState<HTMLSpanElement | null>(null);
   const [jump, setJump] = useState("");
   const [compact, setCompact] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(true);
@@ -888,12 +889,14 @@ export default function BookStudio() {
                 {draft !== book.source ? "수정 중 · 적용 전" : saveState}
               </span>
               <div>
+                {showSource && <span className="book-paragraph-slot" ref={setParagraphTools} />}
                 <button
                   className="book-text-button"
+                  aria-label="원고 내보내기"
                   onClick={() => download("source")}
                 >
                   <Icon name="download" />
-                  원고 내보내기
+                  <span>원고 내보내기</span>
                 </button>
                 <button
                   className="book-mode-button"
@@ -954,7 +957,13 @@ export default function BookStudio() {
               <DocsBody>
                 <div ref={documentRef} id="book-editable-document" className="book-prose book-document" data-editing={showSource}>
                   {showSource ? (
-                    <InlineEditor key={editorRevision} source={draft} format={book.format} onChange={setDraft} />
+                    <InlineEditor
+                      key={editorRevision}
+                      source={draft}
+                      format={book.format}
+                      onChange={setDraft}
+                      toolbar={paragraphTools}
+                    />
                   ) : renderBook(draftParsed.tree)}
                 </div>
               </DocsBody>

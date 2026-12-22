@@ -148,3 +148,24 @@ test("deletion cannot silently move indented code into a list", () => {
   assert.throws(() => draft.change({ type: "delete", index: 1 }));
   assert.equal(draft.source, source);
 });
+
+test("paragraph controls operate on whole blocks and preserve hidden link definitions", () => {
+  const source = [
+    "# 제목",
+    "- 첫 항목\n- 둘째 항목",
+    '<Callout title="제목">\n내용\n</Callout>',
+    "[남길 문장][ref]",
+    "[ref]: /book/",
+  ].join("\r\n\r\n");
+  const draft = new InlineDraft(source, "mdx");
+  assert.equal(draft.blocks.at(-1)?.type, "definition");
+  for (const index of [0, 1, 2]) {
+    assert.throws(() => draft.change({ type: "delete", index }));
+  }
+  for (const index of [0, 1, 2, 3, 4]) {
+    const inserted = draft.change({ type: "insert", index });
+    editBlock(inserted, index, "새 단락");
+    assert.equal(plain(inserted.blocks[index + 1]), plain(draft.blocks[index]));
+    assert.equal(inserted.change({ type: "delete", index }).source, source);
+  }
+});
