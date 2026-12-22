@@ -850,8 +850,21 @@
 }
 .book-editor-toolbar > div {
   display: flex;
+  margin-inline-start: auto;
+  justify-content: flex-end;
   gap: 15px;
   font-size: 12px;
+}
+.book-editor-toolbar .book-mode-button > span {
+  white-space: nowrap;
+  text-align: center;
+}
+/* Reserve the longer label's width without changing the button height. */
+.book-editor-toolbar .book-mode-button > span::before {
+  content: "편집 마치기";
+  display: block;
+  height: 0;
+  visibility: hidden;
 }
 .book-cover-tools,
 .book-manuscript-tools,
@@ -945,23 +958,19 @@
   word-break: keep-all;
 }
 .book-inline-text {
-  cursor: text;
   white-space: pre-wrap;
-  border-radius: 2px;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
+  overflow-wrap: anywhere;
+  line-break: auto;
 }
-.book-inline-text:hover {
-  background: color-mix(in srgb, var(--book-ink) 5%, transparent);
-}
-.book-inline-text:focus {
-  outline: 1px solid var(--book-muted);
-  outline-offset: 4px;
-  background: color-mix(in srgb, var(--book-ink) 5%, transparent);
+.book-inline-text[contenteditable] {
+  cursor: text;
 }
 .book-inline-text:empty::before {
   content: "내용 입력";
   color: var(--book-muted);
+}
+.book-inline-text:not([contenteditable]):empty::before {
+  visibility: hidden;
 }
 .book-doc-title {
   display: grid;

@@ -31,6 +31,7 @@ import template from "../../content/book.json";
 import { createBookPatch, createManuscriptDiff, type BookSnapshot } from "./patch";
 import DiffPanel from "./diff-panel";
 import InlineEditor from "./inline-editor";
+import "./inline-editor.css";
 import { fitIndex, fitScale, previewSize, zoomSteps } from "./preview";
 import PrintBook from "./print-book";
 import ExportMenu from "./export-menu";
@@ -889,7 +890,7 @@ export default function BookStudio() {
                 {draft !== book.source ? "수정 중 · 적용 전" : saveState}
               </span>
               <div>
-                {showSource && <span className="book-paragraph-slot" ref={setParagraphTools} />}
+                <span className="book-paragraph-slot" ref={setParagraphTools} />
                 <button
                   className="book-text-button"
                   aria-label="원고 내보내기"
@@ -905,7 +906,7 @@ export default function BookStudio() {
                   onClick={() => setShowSource((v) => !v)}
                 >
                   <Icon name="edit" />
-                  {showSource ? "편집 마치기" : "원문 편집"}
+                  <span>{showSource ? "편집 마치기" : "원문 편집"}</span>
                 </button>
                 <button className="book-apply-button" onClick={applyEdits}>
                   적용하기
@@ -949,22 +950,21 @@ export default function BookStudio() {
             <div className="book-editor-columns">
               <p className="book-inline-status" role="status">
                 {draftParsed.error || (showSource
-                  ? "본문을 눌러 수정한 뒤 적용하기를 누르세요."
+                  ? "본문을 수정한 뒤 적용하기를 누르세요."
                   : draft !== book.source
-                    ? "적용하기를 눌러 수정한 본문을 책에 반영하세요."
-                    : "책 정보는 바로 수정하고, 본문은 원문 편집을 눌러 수정하세요.")}
+                    ? "적용하기를 눌러 변경 사항을 반영하세요."
+                    : "원문 편집을 눌러 본문을 수정하세요.")}
               </p>
               <DocsBody>
                 <div ref={documentRef} id="book-editable-document" className="book-prose book-document" data-editing={showSource}>
-                  {showSource ? (
-                    <InlineEditor
-                      key={editorRevision}
-                      source={draft}
-                      format={book.format}
-                      onChange={setDraft}
-                      toolbar={paragraphTools}
-                    />
-                  ) : renderBook(draftParsed.tree)}
+                  <InlineEditor
+                    key={editorRevision}
+                    editing={showSource}
+                    source={draft}
+                    format={book.format}
+                    onChange={setDraft}
+                    toolbar={paragraphTools}
+                  />
                 </div>
               </DocsBody>
             </div>

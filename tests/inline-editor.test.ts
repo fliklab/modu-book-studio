@@ -1,7 +1,46 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { parseBook, plain, type AstNode } from "../app/book/content";
+import InlineEditor from "../app/book/inline-editor";
 import { applyTextEdits, InlineDraft, textEdit } from "../app/book/inline-source";
+
+test("editor modes share the same text, whitespace, block structure and anchors", () => {
+  const source = [
+    "# 책 제목",
+    "말 **굵은 글씨**와 *기울임* 사이    공백을 확인합니다. 여러 줄에\n걸쳐 쓴 문장과 [링크](https://example.com)도요.",
+    "평범한   문장 한 줄\n다음 문장",
+    "&#x20;",
+    "두 번째 단락입니다.",
+    "## 작은 제목",
+    "> 인용입니다.",
+    "- 목록\n- 두 번째 항목",
+    "**진한 글** 뒤의 글자.",
+    '<Callout title="안내 박스">\n문장입니다.\n</Callout>',
+    '<Figure src="/image.svg" caption="사진 설명" />',
+    "마지막 문장입니다.",
+  ].join("\n\n");
+  const render = (editing: boolean) => renderToStaticMarkup(createElement(InlineEditor, {
+    editing, source, format: "mdx", toolbar: null, onChange() {},
+  }));
+  const preview = render(false);
+  const editable = render(true);
+  assert.doesNotMatch(preview, /contenteditable|role="textbox"|<button|tabindex/i);
+  assert.match(preview, /사이    공백/);
+  assert.match(preview, /평범한   문장 한 줄\n다음 문장/);
+  assert.match(preview, /<span class="book-inline-text"><\/span>/);
+  assert.match(preview, /<h2 [^>]*id="section-2"/);
+  assert.match(preview, /<a href="https:\/\/example.com"/);
+  assert.match(preview, /<img [^>]*alt="사진 설명"/);
+  assert.match(editable, /contenteditable="plaintext-only"/i);
+  assert.match(editable, /아래에 단락 추가/);
+  // Only editing attributes and the out-of-flow insertion buttons may differ.
+  assert.equal(editable
+    .replace(/<button [^>]*>＋<\/button>/g, "")
+    .replace(/ tabindex="-1"/gi, "")
+    .replace(/(<span class="book-inline-text")[^>]*>/g, "$1>"), preview);
+});
 
 function nodes(node: AstNode): AstNode[] {
   return [node, ...(node.children || []).flatMap(nodes)];

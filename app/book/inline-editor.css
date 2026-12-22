@@ -13,6 +13,28 @@
   margin-bottom: 0.8em;
 }
 
+/* Inline formatting splits the editable text into spans. Paint only the
+   paragraph, heading, table cell, caption or callout title containing them. */
+.book-inline-editor :is(p, h1, h2, h3, h4, h5, h6, td, figcaption, .book-callout > strong):has(.book-inline-text[contenteditable]) {
+  &:hover,
+  &:has(.book-inline-text:focus) {
+    background-color: color-mix(in srgb, var(--book-ink) 5%, transparent);
+  }
+
+  &:has(.book-inline-text:focus) {
+    outline: 1px solid var(--book-muted);
+    outline-offset: 4px;
+  }
+
+  &:is(td) {
+    outline-offset: -1px;
+  }
+
+  & .book-inline-text:focus {
+    outline: none;
+  }
+}
+
 /* Keep the action target identifiable when focus moves up to the toolbar. */
 .book-editor-toolbar:has(.book-paragraph-tools:is(:focus-within, :hover), .book-paragraph-options)
   ~ .book-editor-columns [data-inline-selected]:not(:focus-within) {
@@ -40,7 +62,7 @@
   }
 
   /* Bridge the gap from the text to the button, including on tall blocks. */
-  .book-inline-editor [data-inline-block]::before {
+  .book-inline-editor [data-inline-block]:has(> .book-paragraph-plus)::before {
     content: "";
     position: absolute;
     inset: 0 100% 0 auto;

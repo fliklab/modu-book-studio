@@ -4,7 +4,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { renderBook, type TextEditor } from "./content";
 import { InlineDraft, isPlainParagraph, type ParagraphAction } from "./inline-source";
-import "./inline-editor.css";
 
 function readText(element: HTMLElement) {
   // Browsers leave a filler <br> after deleting the last character.
@@ -120,7 +119,8 @@ function ParagraphTools({ draft, selected, change, returnFocus }: {
   );
 }
 
-export default function InlineEditor({ source, format, onChange, toolbar }: {
+export default function InlineEditor({ source, format, onChange, toolbar, editing }: {
+  editing: boolean;
   toolbar: HTMLSpanElement | null;
   source: string;
   format: string;
@@ -135,6 +135,14 @@ export default function InlineEditor({ source, format, onChange, toolbar }: {
   const composing = useRef(false);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+
+  useLayoutEffect(() => {
+    if (!editing) {
+      setSelected(null);
+      keyboardOrigin.current = null;
+      composing.current = false;
+    }
+  }, [editing]);
 
   useLayoutEffect(() => {
     if (selected === null) return;
@@ -182,7 +190,8 @@ export default function InlineEditor({ source, format, onChange, toolbar }: {
     onChangeRef.current(next.source);
   }, [draft]);
 
-  // Keep exactly the same DOM while typing, including during IME composition.
+  // Both modes keep the same keyed spans. Native edits stay in the DOM until
+  // a structural change, including across mode switches and IME composition.
   const content = useMemo(() => {
     if (draft.error) return null;
     return draft.blocks.map((node, index) => {
@@ -191,6 +200,10 @@ export default function InlineEditor({ source, format, onChange, toolbar }: {
       const editText: TextEditor = (value, position, attribute) => {
         if (position?.start.offset === undefined || position.end?.offset === undefined)
           return value;
+        const text = value.replace(/\r\n?/g, "\n");
+        if (!editing) {
+          return <span key={position.start.offset} className="book-inline-text">{text}</span>;
+        }
         const update = (element: HTMLElement) => {
           draft.update(position, value, readText(element), attribute);
           onChangeRef.current(draft.source);
@@ -221,37 +234,41 @@ export default function InlineEditor({ source, format, onChange, toolbar }: {
               event.preventDefault();
               change({ type: "split", index, ...parts });
             }}
-          >{value.replace(/\r\n?/g, "\n")}</span>
+          >{text}</span>
         );
       };
       return (
         <div
           key={index}
           data-inline-block={index}
-          tabIndex={-1}
+          tabIndex={editing ? -1 : undefined}
           className={canSplit ? "book-plain-paragraph" : undefined}
-          onFocus={() => setSelected(index)}
-          onClick={event => {
-            if (!(event.target as Element).closest("button")) setSelected(index);
-          }}
+          onFocus={editing ? () => setSelected(index) : undefined}
+          onClick={editing ? event => {
+            const target = event.target as Element;
+            if (target.closest("a")) event.preventDefault();
+            if (!target.closest("button")) setSelected(index);
+          } : undefined}
         >
           {renderBook(node, `root-${index}`, "", editText)}
-          <button
-            type="button"
-            className="book-paragraph-plus"
-            aria-label="아래에 단락 추가"
-            onClick={() => change({ type: "insert", index: index + 1 })}
-          >
-            ＋
-          </button>
+          {editing && (
+            <button
+              type="button"
+              className="book-paragraph-plus"
+              aria-label="아래에 단락 추가"
+              onClick={() => change({ type: "insert", index: index + 1 })}
+            >
+              ＋
+            </button>
+          )}
         </div>
       );
     });
-  }, [draft, change]);
+  }, [draft, change, editing]);
 
   return (
     <>
-      {toolbar && !draft.error && createPortal(
+      {editing && toolbar && !draft.error && createPortal(
         <ParagraphTools
           draft={draft}
           selected={selected}
@@ -264,14 +281,14 @@ export default function InlineEditor({ source, format, onChange, toolbar }: {
         key={revision}
         ref={container}
         className="book-inline-editor"
-        onFocus={event => { keyboardOrigin.current = event.target; }}
-        onKeyDown={event => {
+        onFocus={editing ? event => { keyboardOrigin.current = event.target; } : undefined}
+        onKeyDown={editing ? event => {
           if (event.altKey && event.key === "F10" && !composing.current &&
               !event.nativeEvent.isComposing && event.keyCode !== 229) {
             event.preventDefault();
             toolbar?.querySelector<HTMLButtonElement>("button[aria-expanded]")?.focus({ preventScroll: true });
           }
-        }}
+        } : undefined}
       >
         {content}
       </div>
