@@ -7,16 +7,21 @@ export const calloutTypes = [
 ] as const;
 export type CalloutKind = (typeof calloutTypes)[number]["kind"];
 
-export function appendCallout(source: string, format: string, kind: CalloutKind) {
+export const calloutPlaceholder = "내용을 입력하세요.";
+
+export function calloutSource(format: string, kind: CalloutKind, newline: string) {
   const { label } = calloutTypes.find((item) => item.kind === kind)!;
-  const body = "내용을 입력하세요.";
   const lines = format === "mdx"
-    ? [`<Callout type="${kind}" title="${label}">`, body, "</Callout>"]
-    : [`> [!${kind.toUpperCase()}] ${label}`, ">", `> ${body}`];
+    ? [`<Callout type="${kind}" title="${label}">`, calloutPlaceholder, "</Callout>"]
+    : [`> [!${kind.toUpperCase()}] ${label}`, ">", `> ${calloutPlaceholder}`];
+  return lines.join(newline);
+}
+
+export function appendCallout(source: string, format: string, kind: CalloutKind) {
   const newline = source.includes("\r\n") ? "\r\n" : "\n";
   const gap = !source || source.endsWith(newline + newline) ? ""
     : source.endsWith(newline) ? newline : newline + newline;
-  return source + gap + lines.join(newline) + newline;
+  return source + gap + calloutSource(format, kind, newline) + newline;
 }
 
 // Keep the marker outside the editable title. Offsets must refer to the

@@ -31,7 +31,9 @@ import template from "../../content/book.json";
 import { createBookPatch, createManuscriptDiff, type BookSnapshot } from "./patch";
 import DiffPanel from "./diff-panel";
 import InlineEditor from "./inline-editor";
+import { InlineHistory } from "./inline-history";
 import "./inline-editor.css";
+import "./block-insert-menu.css";
 import { fitIndex, fitScale, previewSize, zoomSteps } from "./preview";
 import PrintBook from "./print-book";
 import ExportMenu from "./export-menu";
@@ -190,6 +192,7 @@ export default function BookStudio() {
   const addressDialog = useRef<HTMLDialogElement>(null);
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState(initialBook.source);
+  const [inlineHistory] = useState(() => new InlineHistory());
   const [editorRevision, setEditorRevision] = useState(0);
   const documentRef = useRef<HTMLDivElement>(null);
   const focusBox = useRef(false);
@@ -530,10 +533,10 @@ export default function BookStudio() {
     focusBox.current = false;
     const boxes = documentRef.current?.querySelectorAll<HTMLElement>(".book-callout");
     const box = boxes?.[boxes.length - 1];
-    const title = box?.querySelector<HTMLElement>("strong [contenteditable]");
+    const body = box?.querySelector<HTMLElement>(":scope > p [contenteditable]");
     box?.scrollIntoView({ block: "center", behavior: "instant" });
-    title?.focus({ preventScroll: true });
-    if (title) window.getSelection()?.selectAllChildren(title);
+    body?.focus({ preventScroll: true });
+    if (body) window.getSelection()?.selectAllChildren(body);
   }, [editorRevision]);
 
   function insertCallout(kind: CalloutKind) {
@@ -544,6 +547,7 @@ export default function BookStudio() {
       toast(error || "원고 끝의 코드 블록이나 인용문 형식을 확인해 주세요.");
       return;
     }
+    inlineHistory.record(draft);
     focusBox.current = true;
     setDraft((current) => current === draft ? next : appendCallout(current, book.format, kind));
     setShowSource(true);
@@ -579,6 +583,7 @@ export default function BookStudio() {
         setBook((b) => ({ ...b, source: text, format }));
         setDraft(text);
       }
+      inlineHistory.clear();
       setEditorRevision((value) => value + 1);
       setPage(0);
       toast(`${file.name} 파일을 불러왔습니다.`);
@@ -959,6 +964,7 @@ export default function BookStudio() {
                 <div ref={documentRef} id="book-editable-document" className="book-prose book-document" data-editing={showSource}>
                   <InlineEditor
                     key={editorRevision}
+                    history={inlineHistory}
                     editing={showSource}
                     source={draft}
                     format={book.format}
