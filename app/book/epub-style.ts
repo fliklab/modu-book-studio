@@ -1,7 +1,8 @@
 import { displayNumber, fonts, ptToPx, sizes, validSettings, type Settings } from "./typography";
 
-// EPUB readers cannot resolve the studio's web fonts or its private @font-face aliases.
+// Use device names and fallbacks in the reader, not the studio's private aliases.
 const families: Record<keyof typeof fonts, string> = {
+  cafe24ProSlim: fonts.cafe24ProSlim.value,
   kopubBatang:
     '"KoPubWorldBatang", "KoPub World Batang", "KoPubWorld바탕체", "KoPubWorldBatang Medium", "KoPubWorldBatangMedium", "KoPubWorld바탕체 Medium", "Nanum Myeongjo", Georgia, serif',
   kopubDotum:
@@ -67,6 +68,8 @@ export function epubStyle(input: Settings) {
   const settings = validSettings(input);
   const { accent, theme, fontSize, margin, lineHeight, chapterBreak } = settings;
   const font = families[settings.font as keyof typeof families];
+  const titleFont = families[settings.titleFont as keyof typeof families];
+  const embedCafe24 = settings.font === "cafe24ProSlim" || settings.titleFont === "cafe24ProSlim";
   const size = sizes[settings.size as keyof typeof sizes];
   // 11pt is the editor's standard body size. Keep the reader's base size adjustable.
   const scale = displayNumber((100 * fontSize) / ptToPx(11));
@@ -109,7 +112,7 @@ body {
   overflow-wrap: anywhere;
 }
 h1, h2, h3, h4, h5, h6 {
-  font-family: ${font};
+  font-family: ${titleFont};
   text-align: left;
   word-break: keep-all;
   line-height: 1.45;
@@ -168,9 +171,9 @@ hr { border: 0; border-top: 0.075em solid ${line}; margin: 1.6em 0; }
 
 .cover > section { padding: 8%; }
 .cover { font-family: ${families.sans}; font-size: 100%; }
-.cover h1, .subtitle { font-family: ${families.serif}; white-space: pre-line; word-break: keep-all; }
+.cover h1, .subtitle { font-family: ${titleFont}; white-space: pre-line; word-break: keep-all; }
 .cover h1 { font-size: 3.2em; line-height: 1.35; margin: 11% 0 0; padding: 0; }
-.subtitle { margin: 1.35em 0 0; line-height: 1.7; }
+.subtitle { font-weight: 400; margin: 1.35em 0 0; line-height: 1.7; }
 .cover-art { width: 100%; margin: 8% auto; }
 .cover-top, .cover-bottom { display: table; table-layout: fixed; width: 100%; font-size: 0.85em; line-height: 1.8; }
 .cover-top { letter-spacing: 0.08em; }
@@ -207,5 +210,5 @@ dd { margin: 0 0 0.8em 35%; }
   dd { margin-left: 0; }
 }
 `;
-  return { css, art: coverArt(accent) };
+  return { css, art: coverArt(accent), embedCafe24 };
 }

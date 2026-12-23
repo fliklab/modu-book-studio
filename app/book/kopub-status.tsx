@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-export default function KoPubStatus({ font }: { font: string }) {
+export default function KoPubStatus({ font, usage }: { font: string; usage: "제목" | "본문" }) {
   const family = font === "kopubBatang" ? "One Page KoPub Batang"
     : font === "kopubDotum" ? "One Page KoPub Dotum" : null;
   const [result, setResult] = useState<{ family: string; loaded: boolean } | null>(null);
@@ -11,7 +11,7 @@ export default function KoPubStatus({ font }: { font: string }) {
     let active = true;
     const check = () => {
       setResult(null);
-      document.fonts.load(`400 16px "${family}"`, "한글").then(
+      document.fonts.load(`${usage === "제목" ? 700 : 400} 16px "${family}"`, "한글").then(
         faces => { if (active) setResult({ family, loaded: faces.length > 0 }); },
         () => { if (active) setResult({ family, loaded: false }); },
       );
@@ -19,7 +19,7 @@ export default function KoPubStatus({ font }: { font: string }) {
     check();
     window.addEventListener("focus", check);
     return () => { active = false; window.removeEventListener("focus", check); };
-  }, [family]);
+  }, [family, usage]);
   if (!family) return null;
   const current = result?.family === family ? result : null;
   return <div className="book-control-note">

@@ -3,7 +3,8 @@ import type { Book } from "./content";
 import KoPubStatus from "./kopub-status";
 import { fonts } from "./typography";
 
-export function FontPicker({ font, onChange }: {
+export function FontPicker({ usage, font, onChange }: {
+  usage: "제목" | "본문";
   font: string;
   onChange: (font: string) => void;
 }) {
@@ -11,14 +12,14 @@ export function FontPicker({ font, onChange }: {
   return (
     <>
       <label className="book-field">
-        <span>본문 서체</span>
+        <span>{usage} 서체</span>
         <select value={font} onChange={(e) => onChange(e.target.value)}>
           {Object.entries(fonts).map(([key, item]) => (
             <option key={key} value={key}>{item.name}</option>
           ))}
         </select>
       </label>
-      <KoPubStatus font={font} />
+      <KoPubStatus font={font} usage={usage} />
       {fallback && (
         <p className="book-control-note" role="status">
           미설치 시 {fallback}로 표시합니다.
@@ -28,15 +29,21 @@ export function FontPicker({ font, onChange }: {
   );
 }
 
-export function ManuscriptTools({ font, onFont, onInsert }: {
+export function ManuscriptTools({ titleFont, onTitleFont, font, onFont, onInsert }: {
+  titleFont: string;
+  onTitleFont: (font: string) => void;
   font: string;
   onFont: (font: string) => void;
   onInsert: (kind: CalloutKind) => void;
 }) {
   return (
     <div className="book-manuscript-tools">
-      <div>
-        <FontPicker font={font} onChange={onFont} />
+      <div className="book-font-picker">
+        <FontPicker usage="제목" font={titleFont} onChange={onTitleFont} />
+        <span className="book-font-preview book-font-preview-title" role="img" aria-label="제목 서체 미리보기">가나다 Aa</span>
+      </div>
+      <div className="book-font-picker">
+        <FontPicker usage="본문" font={font} onChange={onFont} />
         <span className="book-font-preview" role="img" aria-label="본문 서체 미리보기">가나다 Aa</span>
       </div>
       <div className="book-insert" role="group" aria-label="본문 끝에 박스 추가">

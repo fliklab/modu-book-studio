@@ -42,10 +42,13 @@ for (const format of ["md", "mdx"]) {
     const snapshot = structuredClone(template);
     Object.assign(snapshot.book, { source, format, title: "새 책\n제목", subtitle: "부제" });
     snapshot.settings.font = "maruBuri";
+    snapshot.settings.titleFont = "notoSans";
     const patch = createBookPatch(snapshot);
     const patched = applyPatch(serializeSnapshot(template), patch);
     assert.equal(patched, serializeSnapshot(snapshot));
-    const restored = normalizeBook(JSON.parse(patched as string).book);
+    const data = JSON.parse(patched as string);
+    assert.deepEqual(validSettings(data.settings), snapshot.settings);
+    const restored = normalizeBook(data.book);
     assert.deepEqual(restored, snapshot.book);
     const parsed = parseBook(restored.source, restored.format);
     assert.equal(parsed.error, "");
@@ -89,8 +92,15 @@ test("book fields and local font choices are exposed with a preview and fallback
     const fallback = font === "maruBuri" ? "Nanum Myeongjo" : "Noto Sans KR";
     assert.ok(fonts[font].value.includes(fallback));
     const tools = renderToStaticMarkup(createElement(ManuscriptTools, {
-      font, onFont() {}, onInsert() {},
+      titleFont: "cafe24ProSlim", font, onTitleFont() {}, onFont() {}, onInsert() {},
     }));
+    assert.equal(tools.match(/<select/g)?.length, 2);
+    const pickers = tools.split("</select>");
+    assert.match(pickers[0], /제목 서체/);
+    assert.match(pickers[0], /value="cafe24ProSlim" selected=""/);
+    assert.match(pickers[1], /본문 서체/);
+    assert.ok(pickers[1].includes(`value="${font}" selected=""`));
+    assert.match(tools, /제목 서체 미리보기/);
     assert.match(tools, /본문 서체 미리보기/);
     assert.equal(tools.match(/<button/g)?.length, 3);
   }

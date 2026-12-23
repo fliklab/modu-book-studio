@@ -40,22 +40,61 @@ export function epubFilename(title: string) {
 
 export class EpubError extends Error {}
 
+// Keep the licence with the two unmodified files. A static host can return
+// its HTML fallback with status 200, so verify the responses before packing.
+async function cafe24Assets(fetchAsset: typeof fetch) {
+  const signal = AbortSignal.timeout(8000);
+  const read = async (path: string) => {
+    const response = await fetchAsset("/fonts/" + path, { mode: "same-origin", signal });
+    if (!response.ok) throw new Error();
+    return response;
+  };
+  const face = async (name: string, weight: number) => {
+    const buffer = await (await read(name)).arrayBuffer();
+    const view = new DataView(buffer);
+    // WOFF header: signature and total length in big-endian order.
+    if (buffer.byteLength < 44 || view.getUint32(0) !== 0x774f4646 || view.getUint32(8) !== buffer.byteLength)
+      throw new Error();
+    return { path: "fonts/" + name, weight, bytes: new Uint8Array(buffer) };
+  };
+  const [license, regular, bold] = await Promise.all([
+    read("OFL.txt").then(response => response.text()),
+    face("Cafe24PROSlimFit.woff", 400),
+    face("Cafe24PROSlimMax.woff", 700),
+  ]);
+  if (!/copyright/i.test(license) || !/SIL OPEN FONT LICENSE/i.test(license) || license.includes("*/"))
+    throw new Error();
+  return { license, faces: [regular, bold] };
+}
+
 export async function createEpub(
   book: Book,
   parsed: ParsedBook,
   settings: Settings,
   loadImage = loadEpubImage,
+  fetchAsset: typeof fetch | undefined = typeof window === "undefined" ? undefined : fetch,
 ) {
   if (parsed.error) throw new EpubError("원고 형식을 확인하고 다시 적용해 주세요.");
   const title = xml(book.title).trim() ? book.title.trim().replace(/\s+/g, " ") : "제목 미정";
-  const { css, art } = epubStyle(settings);
+  const { css, art, embedCafe24 } = epubStyle(settings);
   // OCF requires the first local file header to be mimetype, stored without compression.
   const files: Zippable = {
     mimetype: [strToU8(epubType), { level: 0 }],
     "META-INF/container.xml": strToU8(container),
-    "EPUB/book.css": strToU8(css),
   };
   const manifest = ['<item id="style" href="book.css" media-type="text/css"/>'];
+  // If a font or its licence is unavailable, keep the reader's local fallbacks.
+  const assets = embedCafe24 && fetchAsset ? await cafe24Assets(fetchAsset).catch(() => null) : null;
+  let fontCss = "";
+  if (assets) {
+    fontCss = `/*\n${assets.license}\n*/\n`;
+    for (const { path, weight, bytes } of assets.faces) {
+      files["EPUB/" + path] = [bytes, { level: 0 }];
+      manifest.push(`<item id="cafe24-${weight}" href="${path}" media-type="font/woff"/>`);
+      fontCss += `@font-face { font-family: "Cafe24 PRO Slim"; font-weight: ${weight}; font-style: normal; src: url("${path}") format("woff"); }\n`;
+    }
+  }
+  files["EPUB/book.css"] = strToU8(fontCss + css);
   const spine: string[] = [];
   const leaves = bookLeaves(book, [{ label: "본문", excerpt: "" }]);
   const links = leaves.map(({ kind, label }) => {

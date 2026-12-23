@@ -21,6 +21,7 @@ export const sizes = {
   square: paper("정사각", 180, 180),
 };
 export const fonts = {
+  cafe24ProSlim: { name: "카페24 PRO Slim", value: '"Cafe24 PRO Slim", "Noto Sans KR", Arial, sans-serif' },
   kopubBatang: { name: "KoPub World 바탕 · 기기 설치", value: '"One Page KoPub Batang", "Nanum Myeongjo", Georgia, serif' },
   kopubDotum: { name: "KoPub World 돋움 · 기기 설치", value: '"One Page KoPub Dotum", "Noto Sans KR", Arial, sans-serif' },
   maruBuri: { name: "마루 부리 · 기기 설치", value: '"MaruBuri", "Maru Buri", "마루 부리", "Nanum Myeongjo", Georgia, serif' },
@@ -71,6 +72,8 @@ export function validSettings(value: unknown): Settings {
   return {
     typographyVersion: 2,
     size: typeof v.size === "string" && Object.hasOwn(sizes, v.size) ? v.size : defaults.size,
+    titleFont: typeof v.titleFont === "string" && Object.hasOwn(fonts, v.titleFont)
+      ? v.titleFont : defaults.titleFont,
     font: typeof v.font === "string" && Object.hasOwn(fonts, v.font) ? v.font : defaults.font,
     fontSize: bounded(v.fontSize, defaults.fontSize, ptToPx(9), ptToPx(20)),
     lineHeight: bounded(v.lineHeight, defaults.lineHeight, 1.3, 2.4),

@@ -741,6 +741,7 @@ export default function BookStudio() {
     "--book-accent": settings.accent,
     "--paper-width": `${paper.width}px`,
     "--paper-height": `${paper.height}px`,
+    "--book-title-font": fonts[settings.titleFont as keyof typeof fonts].value,
     "--book-font": fonts[settings.font as keyof typeof fonts].value,
     "--book-font-size": `${settings.fontSize}px`,
     "--book-line-height": settings.lineHeight,
@@ -948,6 +949,8 @@ export default function BookStudio() {
               />
             </div>
             <ManuscriptTools
+              titleFont={settings.titleFont}
+              onTitleFont={(font) => update("titleFont", font)}
               font={settings.font}
               onFont={(font) => update("font", font)}
               onInsert={insertCallout}
@@ -1466,7 +1469,8 @@ export default function BookStudio() {
                 </div>
                 <div className="book-control-group">
                   <h3>타이포그래피</h3>
-                  <FontPicker font={settings.font} onChange={(font) => update("font", font)} />
+                  <FontPicker usage="제목" font={settings.titleFont} onChange={(font) => update("titleFont", font)} />
+                  <FontPicker usage="본문" font={settings.font} onChange={(font) => update("font", font)} />
                   <Slider
                     label="글자 크기"
                     value={displayNumber(pxToPt(settings.fontSize))}
@@ -1494,7 +1498,7 @@ export default function BookStudio() {
                       lineHeight: settings.lineHeight,
                     }}
                   >
-                    문장 사이에 머무는 시간.
+                    <strong className="book-type-preview-title">문장 사이에 머무는 시간</strong>
                     <br />
                     나에게 맞는 속도로 읽어요.
                   </div>

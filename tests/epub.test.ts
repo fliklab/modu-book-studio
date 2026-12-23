@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { strFromU8, unzipSync } from "fflate";
 import { defaults, mmToPx, ptToPx, validSettings } from "../app/book/typography";
@@ -214,7 +215,7 @@ test("같은 원고에 적용한 판형·여백·서체·크기·줄간격·종�
   }
 });
 
-test("아홉 서체 모두 실명과 대체 서체를 쓰고 웹폰트와 원격 자원은 넣지 않는다", async () => {
+test("기기 서체는 실명과 대체 서체를 쓰고 카페24를 선택하지 않으면 파일을 요청하지 않는다", async () => {
   const names = {
     kopubBatang: /KoPubWorldBatang.*KoPubWorld바탕체 Medium.*Nanum Myeongjo.*serif;/,
     kopubDotum: /KoPubWorldDotum.*KoPubWorld돋움체 Medium.*Noto Sans KR.*sans-serif;/,
@@ -226,14 +227,80 @@ test("아홉 서체 모두 실명과 대체 서체를 쓰고 웹폰트와 원격
     serif: /Gowun Batang.*serif;/,
     sans: /Pretendard.*sans-serif;/,
   };
+  const requests: string[] = [];
   for (const [font, expected] of Object.entries(names)) {
     const { files, read } = open(
-      await createEpub(book, parseBook(book.source), { ...defaults, font }),
+      await createEpub(book, parseBook(book.source), { ...defaults, font, titleFont: font }, undefined,
+        async path => {
+          requests.push(String(path));
+          return new Response(null, { status: 404 });
+        }),
     );
     const css = read("book.css");
     assert.match(css.split("}")[0], expected);
+    assert.match(css.split("h1, h2, h3, h4, h5, h6 {")[1].split("}")[0], expected);
+    assert.match(css.split(".cover h1, .subtitle {")[1].split("}")[0], expected);
     assert.doesNotMatch(css, /@font-face|One Page KoPub|@import|url\(/i);
     assert.ok(!Object.keys(files).some((name) => /\.(woff2?|ttf|otf)$/i.test(name)));
+  }
+  assert.deepEqual(requests, []);
+});
+
+test("제목과 본문 서체를 따로 적용하고 카페24 원본 두 굵기와 라이선스를 한 번씩 포함한다", async () => {
+  const source = "# 첫 장\n\n본문\n\n## 소제목";
+  const parsed = parseBook(source, book.format);
+  const license = readFileSync("public/fonts/OFL.txt", "utf8");
+  for (const [titleFont, font] of [
+    ["cafe24ProSlim", "myeongjo"],
+    ["notoSerif", "cafe24ProSlim"],
+    ["cafe24ProSlim", "cafe24ProSlim"],
+  ]) {
+    const requests: string[] = [];
+    const { files, read } = open(await createEpub(
+      { ...book, source }, parsed, { ...defaults, titleFont, font }, undefined, async path => {
+        requests.push(String(path));
+        return new Response(readFileSync("public" + path));
+      },
+    ));
+    const css = read("book.css");
+    const opf = read("package.opf");
+    assert.equal(requests.length, 3);
+    assert.equal(css.split(license).length, 2);
+    assert.equal(css.match(/@font-face/g)?.length, 2);
+    assert.equal(opf.match(/media-type="font\/woff"/g)?.length, 2);
+    for (const [name, weight] of [["Fit", 400], ["Max", 700]]) {
+      const path = `fonts/Cafe24PROSlim${name}.woff`;
+      assert.deepEqual(files["EPUB/" + path], new Uint8Array(readFileSync("public/" + path)));
+      assert.ok(opf.includes(`href="${path}" media-type="font/woff"`));
+      assert.ok(css.includes(`font-weight: ${weight}; font-style: normal; src: url("${path}") format("woff");`));
+    }
+    const heading = titleFont === "cafe24ProSlim" ? "Cafe24 PRO Slim" : "Noto Serif KR";
+    const body = font === "cafe24ProSlim" ? "Cafe24 PRO Slim" : "Nanum Myeongjo";
+    assert.ok(css.includes(`body {\n  margin: 0;\n  font-family: "${body}"`));
+    assert.ok(css.includes(`h1, h2, h3, h4, h5, h6 {\n  font-family: "${heading}"`));
+    assert.ok(css.includes(`.cover h1, .subtitle { font-family: "${heading}"`));
+    assert.match(css, /h1, h2, h3, h4, h5, h6 \{[^}]*font-weight: 700;/);
+    assert.match(css, /\.subtitle \{ font-weight: 400;/);
+  }
+});
+
+test("이전 설정과 글꼴·라이선스 로드 실패에도 누락된 파일 참조 없이 EPUB을 생성한다", async () => {
+  const { titleFont: _old, ...legacy } = defaults;
+  const parsed = parseBook(book.source);
+  for (const failed of ["OFL.txt", "Cafe24PROSlimFit.woff", "Cafe24PROSlimMax.woff"]) {
+    const { files, read } = open(await createEpub(book, parsed, validSettings(legacy), undefined,
+      async path => {
+        if (String(path).endsWith(failed)) {
+          if (failed === "OFL.txt") throw new Error("offline");
+          return new Response("<html>missing</html>", { status: failed.includes("Max") ? 404 : 200 });
+        }
+        return new Response(readFileSync("public" + path));
+      },
+    ));
+    assert.match(read("book.css"), /font-family: "Cafe24 PRO Slim", .*sans-serif;/);
+    assert.doesNotMatch(read("book.css"), /@font-face|url\(/);
+    assert.doesNotMatch(read("package.opf"), /font\/woff/);
+    assert.ok(!Object.keys(files).some(name => name.startsWith("EPUB/fonts/")));
   }
 });
 
