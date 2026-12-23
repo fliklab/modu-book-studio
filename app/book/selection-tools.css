@@ -1,0 +1,64 @@
+.book-selection-tools {
+  position: fixed;
+  z-index: 61;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--book-line);
+  border-radius: 7px;
+  background: var(--book-panel);
+  color: var(--book-ink);
+  box-shadow: 0 4px 14px #15150f14;
+  font: 500 14px/1.5 Pretendard, Arial, sans-serif;
+}
+
+.book-selection-tools form {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+
+.book-selection-tools input {
+  min-width: 0;
+  width: 220px;
+  padding: 6px;
+  background: var(--book-paper);
+  border: 1px solid var(--book-line);
+  border-radius: 4px;
+  font-size: 16px;
+}
+
+.book-selection-tools button {
+  flex: none;
+  min-height: 36px;
+  padding-inline: 9px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.book-selection-tools button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  background: var(--book-bg);
+}
+
+.book-selection-tools :is(input, button):focus-visible {
+  outline-offset: -2px;
+}
+
+.book-selection-tools [role="alert"] {
+  flex-basis: 100%;
+  max-width: 320px;
+  padding: 4px 8px;
+  word-break: keep-all;
+}
+
+@media (pointer: coarse) {
+  .book-selection-tools button {
+    min-height: 44px;
+  }
+}
