@@ -1,5 +1,18 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+function manuscriptPreview(diff: string) {
+  // Omit the generated file names, keeping the first hunk and its line numbers.
+  const start = diff.search(/^@@ /m);
+  // Decode only literalSource's decimal ASCII punctuation, once, as React text.
+  return diff
+    .slice(Math.max(0, start))
+    .replace(/&#([1-9]\d{1,2});/g, (entity, code) => {
+      const char = String.fromCharCode(Number(code));
+      return /[!-/:-@\[-`{-~]/.test(char) ? char : entity;
+    });
+}
+
 export default function DiffPanel({
   open,
   patch,
@@ -27,17 +40,19 @@ export default function DiffPanel({
       previousFocus.current?.focus();
     }
   }, [open]);
-  const lines = (
-    view === "manuscript" && manuscriptDiff ? manuscriptDiff : patch
-  ).split("\n");
+  const showManuscript = view === "manuscript" && !!manuscriptDiff;
+  const lines = useMemo(
+    () => (showManuscript ? manuscriptPreview(manuscriptDiff) : patch).split("\n"),
+    [showManuscript, manuscriptDiff, patch],
+  );
   const shortened =
     lines.length > 2000 || lines.some((line) => line.length > 600);
   async function copy() {
     try {
       await navigator.clipboard.writeText(patch);
-      setMessage("전체 diff를 복사했습니다.");
+      setMessage("전체 변경사항을 복사했습니다.");
     } catch {
-      setMessage("클립보드에 접근할 수 없습니다. patch 파일로 저장해 주세요.");
+      setMessage("변경사항을 복사하지 못했습니다. .patch 파일로 저장해 주세요.");
     }
   }
   function save() {
@@ -49,13 +64,14 @@ export default function DiffPanel({
     a.download = "book-changes.patch";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setMessage("book-changes.patch 파일을 저장했습니다.");
+    setMessage("전체 변경사항을 book-changes.patch 파일로 저장했습니다.");
   }
   return (
     <dialog
       ref={dialog}
       className="book-diff-panel"
       aria-labelledby="book-diff-title"
+      aria-describedby={patch ? "book-diff-guide" : undefined}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -66,18 +82,18 @@ export default function DiffPanel({
     >
       <header>
         <div>
-          <h2 id="book-diff-title">적용한 변경 사항</h2>
-          <p>이 사이트에 배포된 원본과 현재 책을 비교합니다.</p>
+          <h2 id="book-diff-title">적용한 변경사항</h2>
+          <p>이 사이트에 배포된 원본과 현재 브라우저의 책을 비교합니다.</p>
         </div>
-        <button aria-label="diff 패널 닫기" onClick={onClose}>
+        <button aria-label="변경사항 창 닫기" onClick={onClose}>
           ×
         </button>
       </header>
       <div className="book-diff-file">
         <code>content/book.json</code>
-        <span>{patch ? "수정됨" : "변경 없음"}</span>
+        <span>{patch ? "수정됨" : "변경사항 없음"}</span>
       </div>
-      {manuscriptDiff && (
+      {patch && manuscriptDiff && (
         <div className="book-diff-tabs">
           <button
             aria-pressed={view === "manuscript"}
@@ -89,13 +105,13 @@ export default function DiffPanel({
             aria-pressed={view === "patch"}
             onClick={() => setView("patch")}
           >
-            전체 patch
+            전체 변경사항
           </button>
         </div>
       )}
       {patch ? (
         <div className="book-diff-content">
-          <pre aria-label="변경 사항 unified diff">
+          <pre aria-label={showManuscript ? "원고 변경사항" : "전체 변경사항"}>
             {lines.slice(0, 2000).map((line, i) => (
               <span
                 key={i}
@@ -123,32 +139,27 @@ export default function DiffPanel({
           </p>
         </div>
       )}
-      <footer>
-        {shortened && (
-          <p>
-            긴 내용은 미리보기에서 줄여 표시합니다. 복사와 파일 저장에는 전체
-            diff가 포함됩니다.
+      {patch && (
+        <footer>
+          <p id="book-diff-guide" className="book-diff-guide">
+            변경사항을 복사해서 AI 에이전트에게 전달하세요.
           </p>
-        )}
-        <p>
-          복사·저장은 책 정보와 원고 등 모든 변경이 담긴 전체 Git patch를
-          사용합니다. 원고는 현재 브라우저의 책에 반영되었습니다. 저장소에
-          반영하려면 이 patch를 적용해 주세요.
-        </p>
-        <div>
-          <button disabled={!patch} className="book-mode-button" onClick={save}>
-            .patch 파일 저장
-          </button>
-          <button
-            disabled={!patch}
-            className="book-apply-button"
-            onClick={copy}
-          >
-            diff 복사하기
-          </button>
-        </div>
-        <span role="status">{message}</span>
-      </footer>
+          <p>
+            현재 브라우저에만 적용했으며 사이트 원본은 그대로입니다.{" "}
+            {shortened && "긴 내용은 미리보기에서만 줄여 표시합니다. "}
+            복사하거나 파일로 저장하면 책 정보와 원고 등 전체 변경사항이 담깁니다.
+          </p>
+          <div>
+            <button className="book-mode-button" onClick={save}>
+              .patch 파일 저장
+            </button>
+            <button className="book-apply-button" onClick={copy}>
+              변경사항 복사하기
+            </button>
+          </div>
+          <span role="status">{message}</span>
+        </footer>
+      )}
     </dialog>
   );
 }

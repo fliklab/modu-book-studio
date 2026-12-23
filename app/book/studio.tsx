@@ -33,6 +33,7 @@ import DiffPanel from "./diff-panel";
 import InlineEditor from "./inline-editor";
 import { InlineHistory } from "./inline-history";
 import "./inline-editor.css";
+import "./diff-panel.css";
 import "./block-insert-menu.css";
 import { fitIndex, fitScale, previewSize, zoomSteps } from "./preview";
 import PrintBook from "./print-book";
@@ -646,7 +647,7 @@ export default function BookStudio() {
       toast(
         error instanceof Error
           ? error.message
-          : "변경 사항을 만들지 못했습니다.",
+          : "변경사항을 만들지 못했습니다.",
       );
     }
   }
@@ -960,7 +961,7 @@ export default function BookStudio() {
                 {draftParsed.error || (showSource
                   ? "본문을 수정한 뒤 적용하기를 누르세요."
                   : draft !== book.source
-                    ? "적용하기를 눌러 변경 사항을 반영하세요."
+                    ? "적용하기를 눌러 변경사항을 반영하세요."
                     : "원문 편집을 눌러 본문을 수정하세요.")}
               </p>
               <DocsBody>

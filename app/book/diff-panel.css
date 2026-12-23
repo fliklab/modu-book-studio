@@ -1,0 +1,24 @@
+.book-diff-panel[open] {
+  overflow-y: auto;
+}
+
+.book-diff-panel > .book-diff-content {
+  min-height: 100px;
+}
+
+.book-diff-panel :is(header, footer, .book-diff-empty) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.book-diff-panel footer .book-diff-guide {
+  color: var(--book-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.6;
+  margin-bottom: 6px;
+}
+
+.book-diff-panel footer > div {
+  flex-wrap: wrap;
+}
