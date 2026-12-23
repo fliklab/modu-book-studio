@@ -1,13 +1,15 @@
 import { calloutTypes } from "./callouts";
 import type { AstNode } from "./content";
+import { figureData } from "./figure-source";
 import { adjacentBlockIndex, blockKind, canConvertToParagraph, type ParagraphAction } from "./inline-source";
 
 const kinds = [{ kind: "paragraph", label: "단락" }, ...calloutTypes] as const;
 
-export function BlockControls({ blocks, index, run }: {
+export function BlockControls({ blocks, index, run, editFigure }: {
   blocks: AstNode[];
   index: number;
   run: (action: ParagraphAction) => void;
+  editFigure: () => void;
 }) {
   const node = blocks[index];
   const current = blockKind(node);
@@ -25,6 +27,10 @@ export function BlockControls({ blocks, index, run }: {
           <span aria-hidden="true">↓</span> 아래로 이동
         </button>
       </span>
+      <button type="button" onClick={() => run({ type: "duplicate", index })}>블록 복제</button>
+      {figureData(node) && (
+        <button type="button" aria-haspopup="dialog" onClick={editFigure}>이미지 수정</button>
+      )}
       {current && (
         <span className="book-block-kinds" role="group" aria-label="유형 변경">
           <span aria-hidden="true">유형 변경</span>

@@ -99,7 +99,23 @@
     & > .book-paragraph-plus, &::before { visibility: hidden; }
   }
 
-  .book-inline-editor [data-block-drop]::after {
+}
+
+@media screen {
+  .book-inline-editor:empty {
+    min-height: 44px;
+  }
+
+  .book-inline-editor[data-image-drop="empty"] {
+    outline: 2px dashed var(--book-accent);
+    outline-offset: -2px;
+  }
+
+  .book-inline-editor:has([data-image-drop]) [data-inline-block] {
+    &::before, & > :is(.book-block-grip, .book-paragraph-plus) { visibility: hidden; }
+  }
+
+  .book-inline-editor :is([data-block-drop], [data-image-drop])::after {
     content: "";
     position: absolute;
     inset: -6px 0 auto;
@@ -108,12 +124,10 @@
     pointer-events: none;
   }
 
-  .book-inline-editor [data-block-drop="after"]::after {
+  .book-inline-editor :is([data-block-drop="after"], [data-image-drop="after"])::after {
     top: calc(100% + var(--insert-gap) / 2 - 1px);
   }
-}
 
-@media screen {
   /* Adjacent vertical margins collapse to the larger margin. Cover only
      that gap, leaving the text, its selection and the layout untouched. */
   .book-inline-editor [data-inline-block]:has(> .book-paragraph-plus) {

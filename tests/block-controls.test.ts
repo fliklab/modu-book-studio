@@ -11,7 +11,7 @@ function controls(source: string, index: number, format = "mdx") {
   const draft = new InlineDraft(source, format);
   assert.equal(draft.error, "");
   return renderToStaticMarkup(createElement(BlockControls, {
-    blocks: draft.blocks, index, run() {},
+    blocks: draft.blocks, index, run() {}, editFigure() {},
   }));
 }
 
@@ -25,6 +25,20 @@ test("move commands respect document edges and hidden link definitions", () => {
   assert.match(last, /<button [^>]*disabled="">[^<]*<span [^>]+>↓/);
   assert.match(last, /aria-pressed="true" disabled="">단락/);
   assert.match(last, /aria-pressed="false">팁/);
+});
+
+test("duplicate is available on all blocks and only standalone images offer image editing", () => {
+  const text = controls("본문과 ![그림](/image.svg)", 0, "md");
+  assert.match(text, />블록 복제<\/button>/);
+  assert.doesNotMatch(text, /이미지 수정/);
+  for (const html of [
+    controls('<Figure src="/image.svg" alt="창가" />', 0),
+    controls("![그림](/image.svg)", 0, "md"),
+  ]) {
+    assert.match(html, />블록 복제<\/button>/);
+    assert.match(html, /aria-haspopup="dialog">이미지 수정<\/button>/);
+    assert.doesNotMatch(html, /유형 변경/);
+  }
 });
 
 test("only offered types can be selected, with multi-paragraph flattening disabled", () => {

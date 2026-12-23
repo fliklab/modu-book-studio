@@ -35,6 +35,8 @@ import { InlineHistory } from "./inline-history";
 import "./inline-editor.css";
 import "./diff-panel.css";
 import "./block-insert-menu.css";
+import "./figure-dialog.css";
+import "./selection-tools.css";
 import { fitIndex, fitScale, previewSize, zoomSteps } from "./preview";
 import {
   editorBlock, measureBlocks, readerBlock, revealEditorBlock, visibleBlocks,

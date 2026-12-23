@@ -1,15 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { createPortal } from "react-dom";
 import { BlockControls } from "./block-controls";
 import { startBlockDrag } from "./block-drag";
 import BlockInsertMenu from "./block-insert-menu";
 import { calloutPlaceholder, calloutTypes, type CalloutKind } from "./callouts";
 import { renderBook, type AstNode, type TextEditor } from "./content";
+import FigureDialog from "./figure-dialog";
+import { figureData, type FigureData } from "./figure-source";
 import { InlineHistory, type InlineCaret } from "./inline-history";
 import { moveInlineCaret, revealInlineCaret } from "./inline-navigation";
 import { InlineDraft, insertedBlockIndex, isCalloutBlock, isPlainParagraph, type ParagraphAction } from "./inline-source";
+import SelectionTools from "./selection-tools";
 
 function readText(element: HTMLElement) {
   // Browsers leave a filler <br> after deleting the last character.
@@ -45,13 +48,47 @@ function atParagraphEdge(element: HTMLElement, forward: boolean) {
   return !!parts && !(forward ? parts.right : parts.left);
 }
 
-type InsertMenu = {
-  anchor: DOMRect | HTMLButtonElement;
-  action: Extract<ParagraphAction, { type: "insert" | "split" }>;
+type InsertionOrigin = {
   origin: HTMLElement;
   range?: Range;
   caret: InlineCaret | null;
 };
+
+type InsertMenu = InsertionOrigin & {
+  anchor: DOMRect | HTMLButtonElement;
+  action: Extract<ParagraphAction, { type: "insert" | "split" }>;
+};
+
+type FigureRequest = InsertionOrigin & {
+  index: number;
+  initial?: FigureData;
+  file?: File;
+  split?: { left: string; right: string };
+};
+
+function restoreOrigin({ origin, range }: InsertionOrigin) {
+  if (!origin.isConnected) return;
+  origin.focus({ preventScroll: true });
+  if (range) {
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+}
+
+// Drop before or after a whole block. A gap belongs to the following block,
+// including when the pointer is over a nested caption, list or table cell.
+function imageDrop(event: DragEvent<HTMLDivElement>) {
+  const root = event.currentTarget;
+  const block = (event.target as Element).closest<HTMLElement>("[data-inline-block]") ??
+    Array.from(root.querySelectorAll<HTMLElement>(":scope > [data-inline-block]"))
+      .find(item => event.clientY < item.getBoundingClientRect().bottom) ??
+    root.querySelector<HTMLElement>(":scope > [data-inline-block]:last-child");
+  if (!block) return { target: root, side: "empty", index: 0 };
+  const rect = block.getBoundingClientRect();
+  const after = event.clientY >= rect.top + rect.height / 2;
+  return { target: block, side: after ? "after" : "before", index: Number(block.dataset.inlineBlock) + Number(after) };
+}
 
 export type InsertionTarget = { insert: (kind: CalloutKind) => void };
 
@@ -89,11 +126,12 @@ function emptyBlock(node: AstNode, element: HTMLElement) {
   return !value || (value === calloutPlaceholder && window.getSelection()?.toString() === value);
 }
 
-function ParagraphTools({ draft, selected, change, showInsert, returnFocus }: {
+function ParagraphTools({ draft, selected, change, showInsert, editFigure, returnFocus }: {
   draft: InlineDraft;
   selected: number | null;
   change: (action: ParagraphAction) => void;
   showInsert: (button: HTMLButtonElement, index: number) => void;
+  editFigure: (button: HTMLButtonElement, index: number) => void;
   returnFocus: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -102,6 +140,7 @@ function ParagraphTools({ draft, selected, change, showInsert, returnFocus }: {
   const last = draft.blocks.findLastIndex(block => block.type !== "definition");
   const empty = last < 0;
   const box = selected !== null && isCalloutBlock(draft.blocks[selected]);
+  const image = open && selected !== null && !!figureData(draft.blocks[selected]);
 
   useEffect(() => {
     if (!open) return;
@@ -185,7 +224,12 @@ function ParagraphTools({ draft, selected, change, showInsert, returnFocus }: {
       )}
       {open && (
         <span className="book-paragraph-options">
-          {selected !== null && <BlockControls blocks={draft.blocks} index={selected} run={run} />}
+          {selected !== null && (
+            <BlockControls blocks={draft.blocks} index={selected} run={run} editFigure={() => {
+              setOpen(false);
+              if (more.current) editFigure(more.current, selected);
+            }} />
+          )}
           {selected !== null && (
             <button type="button" aria-haspopup="menu" onClick={() => insertAt(selected)}>위에 추가</button>
           )}
@@ -193,10 +237,10 @@ function ParagraphTools({ draft, selected, change, showInsert, returnFocus }: {
           {selected !== null && (
             <button type="button" aria-haspopup="menu" onClick={() => insertAt(last + 1)}>맨 끝에 추가</button>
           )}
-          {selected !== null && (draft.blocks[selected]?.type === "paragraph" || box) && (
+          {selected !== null && (draft.blocks[selected]?.type === "paragraph" || box || image) && (
             <button type="button" className="book-paragraph-delete"
               onClick={() => run({ type: "delete", index: selected })}>
-              {box ? "박스 삭제" : "단락 삭제"}
+              {image ? "이미지 삭제" : box ? "박스 삭제" : "단락 삭제"}
             </button>
           )}
         </span>
@@ -221,6 +265,8 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
   const keyboardOrigin = useRef<HTMLElement | null>(null);
   const [history] = useState(() => sharedHistory ?? new InlineHistory());
   const [menu, setMenu] = useState<InsertMenu | null>(null);
+  const [figure, setFigure] = useState<FigureRequest | null>(null);
+  const dropTarget = useRef<HTMLElement | null>(null);
   const focus = useRef<{ index: number; previous?: boolean; box?: boolean; oldFields?: number; caret?: InlineCaret | null } | null>(null);
   const beforeInput = useRef<InlineCaret | null>(null);
   const currentSource = useRef(source);
@@ -234,6 +280,9 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
       keyboardOrigin.current = null;
       composing.current = null;
       setMenu(null);
+      setFigure(null);
+      dropTarget.current?.removeAttribute("data-image-drop");
+      dropTarget.current = null;
     }
   }, [editing]);
 
@@ -274,6 +323,9 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
         revealInlineCaret(target, selection);
         return;
       }
+    } else if (block) {
+      // Images without a caption have a focusable block but no editing host.
+      history.lastCaret = { index: Number(block.dataset.inlineBlock), field: 0, start: 0, end: 0 };
     }
     target?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [draft, toolbar, history]);
@@ -287,18 +339,26 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
     onChangeRef.current(currentSource.current);
   }, []);
 
+  const applyFormat = useCallback((next: InlineDraft, before: InlineCaret, after: InlineCaret) => {
+    if (composing.current || next.source === currentSource.current) return;
+    history.record(currentSource.current, before);
+    focus.current = { index: after.index, caret: after };
+    replace(next);
+  }, [history, replace]);
+
   const change = useCallback((action: ParagraphAction, caret = history.lastCaret, immediate = false) => {
     if (composing.current) return;
     if (action.type === "delete" && !immediate) {
-      const paragraph = container.current?.querySelector(`[data-inline-block="${action.index}"] > :is(p, .book-callout)`);
+      const paragraph = container.current?.querySelector(`[data-inline-block="${action.index}"] > :is(p, .book-callout, figure)`);
       if (!paragraph) return;
-      const box = paragraph.matches(".book-callout");
-      const label = box ? "박스" : "단락";
+      const image = !!figureData(draft.blocks[action.index]);
+      const label = image ? "이미지" : paragraph.matches(".book-callout") ? "박스" : "단락";
       const value = paragraph.textContent?.trim().replace(/\s+/g, " ")
         || paragraph.querySelector("img")?.alt || (paragraph.querySelector("img") ? "이미지" : `빈 ${label}`);
       const chars = Array.from(value);
       const preview = chars.slice(0, 46).join("") + (chars.length > 46 ? "…" : "");
-      if (!window.confirm(`이 ${box ? "박스를" : "단락을"} 삭제할까요?\n\n“${preview}”\n\n${label} 안의 서식과 이미지도 함께 삭제됩니다.`)) return;
+      const note = image ? "이미지와 캡션이 함께 삭제됩니다." : `${label} 안의 서식과 이미지도 함께 삭제됩니다.`;
+      if (!window.confirm(`이 ${label}${label === "단락" ? "을" : "를"} 삭제할까요?\n\n“${preview}”\n\n${note}`)) return;
     }
     let next: InlineDraft;
     try {
@@ -307,8 +367,10 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
       window.alert(error instanceof Error ? error.message : "단락을 변경할 수 없습니다.");
       return;
     }
-    const keepCaret = action.type === "move" || action.type === "convert";
-    const origin = keepCaret && container.current?.querySelector<HTMLElement>(
+    if (action.type === "figure" && next.source === currentSource.current) return true;
+    const keepCaret = action.type === "move" || action.type === "convert" ||
+      action.type === "duplicate" || (action.type === "figure" && action.replace);
+    const origin = (keepCaret || action.type === "delete") && container.current?.querySelector<HTMLElement>(
       `[data-inline-block="${action.index}"]`,
     );
     if (origin) {
@@ -325,6 +387,7 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
       caret: keepCaret ? caret : null,
     };
     replace(next);
+    return true;
   }, [draft, history, replace]);
 
   useLayoutEffect(() => {
@@ -344,6 +407,43 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
       caret: history.lastCaret,
     });
   }, [history]);
+
+  function clearDrop() {
+    dropTarget.current?.removeAttribute("data-image-drop");
+    dropTarget.current = null;
+  }
+
+  function dragOver(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    if (composing.current || draft.error) {
+      event.dataTransfer.dropEffect = "none";
+      return;
+    }
+    event.dataTransfer.dropEffect = "copy";
+    const { target, side } = imageDrop(event);
+    if (dropTarget.current !== target) clearDrop();
+    dropTarget.current = target;
+    target.dataset.imageDrop = side;
+  }
+
+  function dropImage(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    clearDrop();
+    if (composing.current || draft.error) return;
+    const { files } = event.dataTransfer;
+    if (files.length !== 1) {
+      window.alert("이미지를 한 장씩 놓아 주세요.");
+      return;
+    }
+    const { target, index } = imageDrop(event);
+    const active = event.currentTarget.querySelector<HTMLElement>(".book-inline-text:focus");
+    const selection = window.getSelection();
+    const range = active && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined;
+    setMenu(null);
+    setFigure({ file: files[0], index, origin: active ?? target, range, caret: active ? caretIn(active) : history.lastCaret });
+  }
 
   useLayoutEffect(() => {
     // Only the trigger changes. Keep the editable runs and live DOM intact.
@@ -486,7 +586,7 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
             contentEditable="plaintext-only"
             suppressContentEditableWarning
             role="textbox"
-            aria-label={attribute === "caption" ? "이미지 캡션 편집" : attribute === "title" ? "박스 제목 편집" : value ? `본문 편집: ${value.slice(0, 40)}` : "새 단락 입력"}
+            aria-label={attribute === "caption" || attribute === "markdownCaption" ? "이미지 캡션 편집" : attribute === "title" ? "박스 제목 편집" : value ? `본문 편집: ${value.slice(0, 40)}` : "새 단락 입력"}
             aria-multiline="true"
             tabIndex={0}
             spellCheck={false}
@@ -555,7 +655,7 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
             <button
               type="button"
               className="book-paragraph-plus"
-              aria-label="아래에 단락 추가 또는 박스 추가"
+              aria-label="아래에 단락 추가 또는 박스, 이미지 추가"
               aria-haspopup="menu"
               aria-expanded={false}
               onClick={event => {
@@ -573,21 +673,42 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
 
   return (
     <>
+      {editing && figure && (
+        <FigureDialog
+          initial={figure.initial}
+          file={figure.file}
+          onConfirm={data => {
+            const saved = change({
+              type: "figure", figure: data, index: figure.index,
+              replace: !!figure.initial, split: figure.split,
+            }, figure.caret);
+            if (saved) setFigure(null);
+          }}
+          onCancel={() => {
+            setFigure(null);
+            // The modal must close before the original editing host can focus.
+            requestAnimationFrame(() => restoreOrigin(figure));
+          }}
+        />
+      )}
       {editing && menu && (
         <BlockInsertMenu
           anchor={menu.anchor}
           onPick={kind => {
             setMenu(null);
+            if (kind === "figure") {
+              const { action, origin, range, caret } = menu;
+              setFigure({
+                index: action.index, origin, range, caret,
+                split: action.type === "split" ? { left: action.left, right: action.right } : undefined,
+              });
+              return;
+            }
             change(kind === "paragraph" ? menu.action : { ...menu.action, kind }, menu.caret);
           }}
           onCancel={restore => {
             setMenu(null);
-            if (!restore) return;
-            menu.origin.focus({ preventScroll: true });
-            if (menu.range) {
-              window.getSelection()?.removeAllRanges();
-              window.getSelection()?.addRange(menu.range);
-            }
+            if (restore) restoreOrigin(menu);
           }}
         />
       )}
@@ -597,6 +718,10 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
           selected={selected}
           change={change}
           showInsert={showInsert}
+          editFigure={(origin, index) => {
+            const initial = draft.figureAt(index);
+            if (initial && !composing.current) setFigure({ origin, index, initial, caret: history.lastCaret });
+          }}
           returnFocus={() => keyboardOrigin.current?.focus()}
         />,
         toolbar,
@@ -605,6 +730,11 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
         key={revision}
         ref={container}
         className="book-inline-editor"
+        onDragOver={editing ? dragOver : undefined}
+        onDragLeave={editing ? event => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) clearDrop();
+        } : undefined}
+        onDrop={editing ? dropImage : undefined}
         onFocus={editing ? event => { keyboardOrigin.current = event.target; } : undefined}
         onKeyDown={editing ? event => {
           if (event.altKey && event.key === "F10" && !composing.current &&
@@ -617,6 +747,10 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
       >
         {content}
       </div>
+      {/* Bind selection listeners after the keyed editor root has mounted. */}
+      {editing && !menu && !figure && (
+        <SelectionTools root={container} draft={draft} format={format} onApply={applyFormat} />
+      )}
     </>
   );
 }

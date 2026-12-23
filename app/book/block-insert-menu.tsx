@@ -4,19 +4,24 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { calloutTypes, type CalloutKind } from "./callouts";
 
-type InsertKind = "paragraph" | CalloutKind;
+type InsertKind = "paragraph" | CalloutKind | "figure";
 type MenuProps = {
   anchor: DOMRect | HTMLButtonElement;
   onPick: (kind: InsertKind) => void;
   onCancel: (restoreFocus: boolean) => void;
 };
 
-const choices = [{ kind: "paragraph", label: "단락" }, ...calloutTypes] as const;
+const choices = [
+  { kind: "paragraph", label: "단락" },
+  ...calloutTypes,
+  { kind: "figure", label: "이미지" },
+] as const;
 const icons: Record<InsertKind, string> = {
   paragraph: "M19 4H9a5 5 0 0 0 0 10h2M11 4v16M16 4v16",
   tip: "M9 16c0-3-4-4-4-8a7 7 0 0 1 14 0c0 4-4 5-4 8H9Zm0 3h6m-5 3h4",
   warning: "M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3Z M12 9v5m0 3v.1",
   summary: "M4 5h16M4 10h16M4 15h16M4 20h9",
+  figure: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 17l5-5 4 4 4-5 5 6M9 8.5a1 1 0 1 0-2 0 1 1 0 1 0 2 0",
 };
 
 export default function BlockInsertMenu({ anchor, onPick, onCancel }: MenuProps) {
