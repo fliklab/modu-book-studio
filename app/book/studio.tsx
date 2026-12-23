@@ -36,6 +36,10 @@ import "./inline-editor.css";
 import "./diff-panel.css";
 import "./block-insert-menu.css";
 import { fitIndex, fitScale, previewSize, zoomSteps } from "./preview";
+import {
+  editorBlock, measureBlocks, readerBlock, revealEditorBlock, visibleBlocks,
+  type BlockPages,
+} from "./reading-position";
 import PrintBook from "./print-book";
 import ExportMenu from "./export-menu";
 import { createEpub, EpubError, epubFilename, epubType } from "./epub";
@@ -196,6 +200,8 @@ export default function BookStudio() {
   const [inlineHistory] = useState(() => new InlineHistory());
   const [editorRevision, setEditorRevision] = useState(0);
   const documentRef = useRef<HTMLDivElement>(null);
+  const position = useRef<number | null>(null);
+  const blockPages = useRef<BlockPages>(new Map());
   const focusBox = useRef(false);
   const [showSource, setShowSource] = useState(false);
   const [insertionTarget, setInsertionTarget] = useState<InsertionTarget | null>(null);
@@ -226,15 +232,22 @@ export default function BookStudio() {
   const pendingSave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSaved = useRef<{ book: Book; settings: Settings; page: number } | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const parsed = useMemo(
+  const appliedParsed = useMemo(
     () => parseBook(book.source, book.format),
     [book.source, book.format],
   );
   const deferredDraft = useDeferredValue(draft);
+  const previewSource = mode === "read" ? draft : deferredDraft;
   const draftParsed = useMemo(
-    () => parseBook(deferredDraft, book.format),
-    [deferredDraft, book.format],
+    () => previewSource === book.source ? appliedParsed : parseBook(previewSource, book.format),
+    [previewSource, appliedParsed, book.source, book.format],
   );
+  // Drafts participate in pagination and exports only. The browser's saved
+  // manuscript remains the applied book until the user chooses Apply.
+  const previewing = mode === "read" && draft !== book.source && !draftParsed.error;
+  const readingBook = previewing ? { ...book, source: draft } : book;
+  const parsed = previewing ? draftParsed : appliedParsed;
+  const blockIndices = useMemo(() => visibleBlocks(parsed.tree), [parsed]);
   const content = useMemo(() => renderBook(parsed.tree), [parsed]);
   const title = book.title.replace(/\n/g, " ");
   const paper = sizes[settings.size as keyof typeof sizes];
@@ -384,6 +397,35 @@ export default function BookStudio() {
     focusPoint.current = null;
   }, [zoom, page, jacket, settings.layout, mode]);
 
+  useLayoutEffect(() => {
+    // Wait for the sticky toolbar's portal to establish its final height.
+    if (mode === "edit" && paragraphTools && documentRef.current)
+      revealEditorBlock(documentRef.current, position.current);
+  }, [mode, paragraphTools]);
+
+  function rememberBlock(event: { target: EventTarget }) {
+    const block = (event.target as Element).closest<HTMLElement>("[data-inline-block]");
+    if (block) position.current = Number(block.dataset.inlineBlock);
+  }
+
+  function toggleMode() {
+    if (timer.current) clearTimeout(timer.current);
+    setTurning(false);
+    setDrawerOpen(false);
+    setPanel(false);
+    if (mode === "read") {
+      position.current = jacket ? null :
+        readerBlock(blockPages.current, position.current, page, visible);
+      setMode("edit");
+    } else {
+      const root = documentRef.current;
+      position.current = root ? editorBlock(root, position.current) : null;
+      if (position.current !== null) setJacket(false);
+      setMeasured(false);
+      setMode("read");
+    }
+  }
+
   useEffect(() => {
     if (mode !== "read") return;
     const el = columnsRef.current;
@@ -430,6 +472,13 @@ export default function BookStudio() {
           excerpt: texts[i].trim().slice(0, 86),
         };
       });
+      const blocks = measureBlocks(el, blockIndices, width + 48, bodyStart);
+      blockPages.current = blocks;
+      const span = position.current === null ? undefined : blocks.get(position.current);
+      if (span) {
+        // A paragraph can span columns. Keep its current page when possible.
+        setPage(current => current >= span.first && current <= span.last ? current : span.first);
+      }
       setPages(nextPages);
       setHeadingPages(headings);
       setMeasured(true);
@@ -451,13 +500,14 @@ export default function BookStudio() {
         img.removeEventListener("error", measure);
       });
     };
-  }, [content, settings, width, height, mode, bodyStart]);
+  }, [content, settings, width, height, mode, bodyStart, blockIndices]);
 
   const go = useCallback(
-    (next: number) => {
+    (next: number, block: number | null = null) => {
       setDrawerOpen(false);
       setJacket(false);
       const target = Math.max(0, Math.min(total - 1, next));
+      position.current = block ?? readerBlock(blockPages.current, null, target, [target]);
       if (target === page) return;
       if (timer.current) clearTimeout(timer.current);
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -590,6 +640,8 @@ export default function BookStudio() {
         setDraft(text);
       }
       inlineHistory.clear();
+      position.current = null;
+      blockPages.current.clear();
       setEditorRevision((value) => value + 1);
       setPage(0);
       toast(`${file.name} 파일을 불러왔습니다.`);
@@ -660,7 +712,7 @@ export default function BookStudio() {
     if (exporting) return;
     setExporting(true);
     try {
-      const bytes = await createEpub(book, parsed, settings);
+      const bytes = await createEpub(readingBook, parsed, settings);
       const url = URL.createObjectURL(new Blob([bytes], { type: epubType }));
       const link = document.createElement("a");
       link.href = url;
@@ -683,7 +735,7 @@ export default function BookStudio() {
       value =
         type === "book"
           ? JSON.stringify(
-              { version: 1, book, settings, sources: readSources() },
+              { version: 1, book: readingBook, settings, sources: readSources() },
               null,
               2,
             )
@@ -821,7 +873,9 @@ export default function BookStudio() {
             exporting={exporting}
             printable={ready && measured && leaves.length > 0}
             onOpen={() => {
-              setNotice("");
+              setNotice(previewing
+                ? "적용 전 원고로 내보냅니다. 브라우저에 저장하려면 Edit에서 적용하기를 누르세요."
+                : "");
               setDrawerOpen(false);
             }}
             onJson={() => download("book")}
@@ -833,10 +887,7 @@ export default function BookStudio() {
         <button
           aria-label={modeLabel}
           className={`book-mode-button ${mode === "edit" ? "selected" : ""}`}
-          onClick={() => {
-            setMode(mode === "read" ? "edit" : "read");
-            setPanel(false);
-          }}
+          onClick={toggleMode}
         >
           <Icon name={mode === "read" ? "edit" : "book"} />
           <span>{modeLabel}</span>
@@ -865,7 +916,7 @@ export default function BookStudio() {
         <DocsLayout
           tree={{
             name: book.title,
-            children: parsed.headings
+            children: draftParsed.headings
               .filter((h) => h.depth <= 2)
               .map((h) => ({
                 type: "page" as const,
@@ -880,7 +931,7 @@ export default function BookStudio() {
         >
           <DocsPage
             full
-            toc={parsed.headings.map((h) => ({
+            toc={draftParsed.headings.map((h) => ({
               title: h.title,
               url: `#${h.id}`,
               depth: h.depth,
@@ -949,6 +1000,7 @@ export default function BookStudio() {
                 onChange={updateBook}
                 onUpload={uploadImage}
                 onPreview={() => {
+                  position.current = null;
                   setMode("read");
                   setJacket(true);
                 }}
@@ -971,7 +1023,14 @@ export default function BookStudio() {
                     : "원문 편집을 눌러 본문을 수정하세요.")}
               </p>
               <DocsBody>
-                <div ref={documentRef} id="book-editable-document" className="book-prose book-document" data-editing={showSource}>
+                <div
+                  ref={documentRef}
+                  id="book-editable-document"
+                  className="book-prose book-document"
+                  data-editing={showSource}
+                  onClickCapture={rememberBlock}
+                  onFocusCapture={rememberBlock}
+                >
                   <InlineEditor
                     key={editorRevision}
                     history={inlineHistory}
@@ -1047,7 +1106,10 @@ export default function BookStudio() {
                       : ""
                   }
                   key={h.id}
-                  onClick={() => go(headingPages[h.id] ?? bodyStart)}
+                  onClick={() => {
+                    const index = parsed.tree.children?.findIndex(node => node.identifier === h.id);
+                    go(headingPages[h.id] ?? bodyStart, index === -1 ? null : index);
+                  }}
                 >
                   <span>{String(i + 1).padStart(2, "0")}</span>
                   {h.title}
@@ -1061,7 +1123,7 @@ export default function BookStudio() {
         </nav>
         <section className="book-desk" aria-label="책 읽기" inert={drawerOpen}>
           <div className="book-reading-label">
-            <span>{active}</span>
+            <span>{previewing && "적용 전 미리보기 · "}{active}</span>
             <span>{paper.name}</span>
           </div>
           <div
@@ -1136,6 +1198,12 @@ export default function BookStudio() {
                                 >
                                   <div
                                     className={`book-prose book-columns ${settings.chapterBreak ? "chapter-break" : ""}`}
+                                    onClick={event => {
+                                      const block = (event.target as Element).closest(".book-columns > *");
+                                      if (!block) return;
+                                      const ordinal = Array.from(event.currentTarget.children).indexOf(block);
+                                      position.current = blockIndices[ordinal] ?? null;
+                                    }}
                                     onFocusCapture={(e) => {
                                       if (!(e.target instanceof HTMLElement))
                                         return;
@@ -1192,7 +1260,7 @@ export default function BookStudio() {
         <div className="book-status">
           <span>
             <i />
-            {saveState}
+            {previewing ? "적용 전 · 브라우저에 저장 안 됨" : saveState}
           </span>
         </div>
         <div className="book-view-modes" role="group" aria-label="책 보기 방식">
@@ -1285,7 +1353,7 @@ export default function BookStudio() {
       {printTarget && (
         <PrintBook
           target={printTarget}
-          book={book}
+          book={readingBook}
           settings={settings}
           leaves={leaves}
           measured={measured}
@@ -1525,6 +1593,7 @@ export default function BookStudio() {
                   <button
                     className="book-text-button"
                     onClick={() => {
+                      position.current = null;
                       setMode("edit");
                       setPanel(false);
                     }}
