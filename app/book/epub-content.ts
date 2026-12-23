@@ -1,5 +1,6 @@
 import { calloutTypes } from "./callouts";
 import { safeUrl, type AstNode, type parseBook } from "./content";
+import { figureData, isFigure } from "./figure-source";
 
 export type ParsedBook = ReturnType<typeof parseBook>;
 
@@ -65,6 +66,17 @@ export function renderManuscript(parsed: ParsedBook, images: Map<string, string>
   }
 
   function render(node: AstNode, inline = false): string {
+    // A Markdown figure owns the whole paragraph. Consume its width marker
+    // here, leaving ordinary and linked images in their original text flow.
+    const figure = isFigure(node) ? figureData(node) : null;
+    if (figure) {
+      const { src, alt, caption, width } = figure;
+      const description = alt || caption || "참고 이미지";
+      const img = `<img src="${images.get(src)}" alt="${xml(description)}" />`;
+      if (inline) return img + xml(caption);
+      const size = width < 100 ? ` style="width: ${width}%;"` : "";
+      return `<figure${size}>${img}${caption ? `<figcaption>${xml(caption)}</figcaption>` : ""}</figure>`;
+    }
     const nodes = node.children ?? [];
     const children = (phrasing = inline) => nodes.map((n) => render(n, phrasing)).join("");
     const value = xml(node.value ?? "");
@@ -96,15 +108,9 @@ export function renderManuscript(parsed: ParsedBook, images: Map<string, string>
         const tag = inline ? "span" : "aside";
         return `<${tag} class="callout${kind ? " " + kind : ""}">${title ? `<strong>${title}</strong> ` : ""}${body}</${tag}>`;
       }
-      case "image":
-      case "Figure": {
-        const alt = node.alt ?? (attr("alt") || attr("caption") || "참고 이미지");
+      case "image": {
         const title = node.title ? ` title="${xml(node.title)}"` : "";
-        const img = `<img src="${images.get(imageSource(node)!)}" alt="${xml(alt)}"${title} />`;
-        if (node.type === "image") return img;
-        const caption = xml(attr("caption"));
-        if (inline) return img + caption;
-        return `<figure>${img}${caption ? `<figcaption>${caption}</figcaption>` : ""}</figure>`;
+        return `<img src="${images.get(node.url ?? "")}" alt="${xml(node.alt ?? "")}"${title} />`;
       }
       case "link": {
         const href = link(node.url ?? "");
