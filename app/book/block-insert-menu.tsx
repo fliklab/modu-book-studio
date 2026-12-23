@@ -6,7 +6,7 @@ import { calloutTypes, type CalloutKind } from "./callouts";
 
 type InsertKind = "paragraph" | CalloutKind;
 type MenuProps = {
-  anchor: DOMRect;
+  anchor: DOMRect | HTMLButtonElement;
   onPick: (kind: InsertKind) => void;
   onCancel: (restoreFocus: boolean) => void;
 };
@@ -27,18 +27,21 @@ export default function BlockInsertMenu({ anchor, onPick, onCancel }: MenuProps)
     if (!el) return;
     // Opening or hiding a software keyboard can move the visible viewport.
     const viewport = window.visualViewport;
-    const pageTop = anchor.top + window.scrollY;
+    const scrollTop = window.scrollY;
     const place = () => {
       const left = (viewport?.offsetLeft ?? 0) + 8;
       const top = (viewport?.offsetTop ?? 0) + 8;
       const width = (viewport?.width ?? window.innerWidth) - 16;
       const height = (viewport?.height ?? window.innerHeight) - 16;
-      const caret = pageTop - window.scrollY;
-      const below = caret + anchor.height + 6;
+      // A toolbar trigger can stick to the viewport while the manuscript scrolls.
+      const button = anchor instanceof HTMLButtonElement;
+      const rect = button ? anchor.getBoundingClientRect() : anchor;
+      const caret = button ? rect.top : rect.top + scrollTop - window.scrollY;
+      const below = caret + rect.height + 6;
       const above = caret - 6;
       el.style.maxWidth = `${width}px`;
       el.style.maxHeight = `${height}px`;
-      const x = Math.min(anchor.left, left + width - el.offsetWidth);
+      const x = Math.min(rect.left, left + width - el.offsetWidth);
       const bottom = top + height - el.offsetHeight;
       const y = below <= bottom ? below : above - el.offsetHeight;
       el.style.left = `${Math.max(left, x)}px`;
@@ -60,11 +63,14 @@ export default function BlockInsertMenu({ anchor, onPick, onCancel }: MenuProps)
 
   useEffect(() => {
     function outside(event: PointerEvent) {
+      // Let the trigger's click close its own menu without reopening it.
+      if (anchor instanceof HTMLButtonElement && anchor.hasAttribute("aria-haspopup") &&
+          anchor.contains(event.target as Node)) return;
       if (!menu.current?.contains(event.target as Node)) onCancel(false);
     }
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
-  }, [onCancel]);
+  }, [anchor, onCancel]);
 
   const host = typeof document !== "undefined" && document.querySelector(".book-app.book-editor");
   if (!host) return null;

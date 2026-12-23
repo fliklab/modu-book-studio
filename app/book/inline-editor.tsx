@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import BlockInsertMenu from "./block-insert-menu";
-import { calloutPlaceholder, calloutTypes } from "./callouts";
+import { calloutPlaceholder, calloutTypes, type CalloutKind } from "./callouts";
 import { renderBook, type AstNode, type TextEditor } from "./content";
 import { InlineHistory, type InlineCaret } from "./inline-history";
 import { moveInlineCaret, revealInlineCaret } from "./inline-navigation";
@@ -44,12 +44,14 @@ function atParagraphEdge(element: HTMLElement, forward: boolean) {
 }
 
 type InsertMenu = {
-  anchor: DOMRect;
+  anchor: DOMRect | HTMLButtonElement;
   action: Exclude<ParagraphAction, { type: "delete" }>;
   origin: HTMLElement;
   range?: Range;
   caret: InlineCaret | null;
 };
+
+export type InsertionTarget = { insert: (kind: CalloutKind) => void };
 
 function caretIn(element: HTMLElement): InlineCaret | null {
   const block = element.closest<HTMLElement>("[data-inline-block]");
@@ -85,10 +87,11 @@ function emptyBlock(node: AstNode, element: HTMLElement) {
   return !value || (value === calloutPlaceholder && window.getSelection()?.toString() === value);
 }
 
-function ParagraphTools({ draft, selected, change, returnFocus }: {
+function ParagraphTools({ draft, selected, change, showInsert, returnFocus }: {
   draft: InlineDraft;
   selected: number | null;
   change: (action: ParagraphAction) => void;
+  showInsert: (button: HTMLButtonElement, index: number) => void;
   returnFocus: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -107,12 +110,11 @@ function ParagraphTools({ draft, selected, change, returnFocus }: {
     return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
 
-  function run(action: ParagraphAction) {
-    if (open) {
-      setOpen(false);
-      more.current?.focus({ preventScroll: true });
-    }
-    change(action);
+  function insertAt(index: number) {
+    setOpen(false);
+    // The option disappears when this disclosure closes. Anchor the second
+    // menu to the persistent button so Escape can always return focus.
+    if (more.current) showInsert(more.current, index);
   }
 
   return (
@@ -138,11 +140,12 @@ function ParagraphTools({ draft, selected, change, returnFocus }: {
     >
       <button
         type="button"
-        aria-label={empty ? "첫 단락 추가" : selected === null ? "맨 끝에 단락 추가" : "아래에 추가"}
-        onClick={() => run({ type: "insert", index: (selected ?? last) + 1 })}
+        aria-haspopup="menu"
+        aria-expanded={false}
+        onClick={event => showInsert(event.currentTarget, (selected ?? last) + 1)}
       >
         <span aria-hidden="true">＋</span>
-        {empty ? "첫 단락 추가" : selected === null ? "끝에 추가" : "아래에 추가"}
+        {empty ? "첫 블록 추가" : selected === null ? "끝에 추가" : "아래에 추가"}
       </button>
       {!empty && (
         <button
@@ -163,12 +166,19 @@ function ParagraphTools({ draft, selected, change, returnFocus }: {
       )}
       {open && (
         <span className="book-paragraph-options">
-          <button type="button" onClick={() => run({ type: "insert", index: 0 })}>맨 앞에 단락 추가</button>
           {selected !== null && (
-            <button type="button" onClick={() => run({ type: "insert", index: last + 1 })}>맨 끝에 단락 추가</button>
+            <button type="button" aria-haspopup="menu" onClick={() => insertAt(selected)}>위에 추가</button>
+          )}
+          <button type="button" aria-haspopup="menu" onClick={() => insertAt(0)}>맨 앞에 추가</button>
+          {selected !== null && (
+            <button type="button" aria-haspopup="menu" onClick={() => insertAt(last + 1)}>맨 끝에 추가</button>
           )}
           {selected !== null && (draft.blocks[selected]?.type === "paragraph" || box) && (
-            <button type="button" className="book-paragraph-delete" onClick={() => run({ type: "delete", index: selected })}>
+            <button type="button" className="book-paragraph-delete" onClick={() => {
+              setOpen(false);
+              more.current?.focus({ preventScroll: true });
+              change({ type: "delete", index: selected });
+            }}>
               {box ? "박스 삭제" : "단락 삭제"}
             </button>
           )}
@@ -178,13 +188,14 @@ function ParagraphTools({ draft, selected, change, returnFocus }: {
   );
 }
 
-export default function InlineEditor({ source, format, onChange, toolbar, editing, history: sharedHistory }: {
+export default function InlineEditor({ source, format, onChange, toolbar, editing, history: sharedHistory, onInsertionTarget }: {
   history?: InlineHistory;
   editing: boolean;
   toolbar: HTMLSpanElement | null;
   source: string;
   format: string;
   onChange: (source: string) => void;
+  onInsertionTarget?: (target: InsertionTarget | null) => void;
 }) {
   const [draft, setDraft] = useState(() => new InlineDraft(source, format));
   const [revision, setRevision] = useState(0);
@@ -285,6 +296,32 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
     };
     replace(next);
   }, [draft, history, replace]);
+
+  useLayoutEffect(() => {
+    if (!editing || selected === null || !onInsertionTarget) return;
+    onInsertionTarget({
+      insert: kind => change({ type: "insert", index: selected + 1, kind }),
+    });
+    return () => onInsertionTarget(null);
+  }, [editing, selected, change, onInsertionTarget]);
+
+  const showInsert = useCallback((button: HTMLButtonElement, index: number) => {
+    if (composing.current) return;
+    setMenu(current => current?.origin === button ? null : {
+      anchor: button,
+      origin: button,
+      action: { type: "insert", index },
+      caret: history.lastCaret,
+    });
+  }, [history]);
+
+  useLayoutEffect(() => {
+    // Only the trigger changes. Keep the editable runs and live DOM intact.
+    const button = menu?.anchor;
+    if (!(button instanceof HTMLButtonElement)) return;
+    button.setAttribute("aria-expanded", "true");
+    return () => button.setAttribute("aria-expanded", "false");
+  }, [menu]);
 
   const command = useCallback((element: HTMLElement, key: string) => {
     const index = Number(element.closest<HTMLElement>("[data-inline-block]")?.dataset.inlineBlock);
@@ -465,8 +502,13 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
             <button
               type="button"
               className="book-paragraph-plus"
-              aria-label="아래에 단락 추가"
-              onClick={() => change({ type: "insert", index: index + 1 })}
+              aria-label="아래에 단락 추가 또는 박스 추가"
+              aria-haspopup="menu"
+              aria-expanded={false}
+              onClick={event => {
+                setSelected(index);
+                showInsert(event.currentTarget, index + 1);
+              }}
             >
               ＋
             </button>
@@ -474,7 +516,7 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
         </div>
       );
     });
-  }, [draft, change, editing, history, command]);
+  }, [draft, showInsert, editing, history, command]);
 
   return (
     <>
@@ -501,6 +543,7 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
           draft={draft}
           selected={selected}
           change={change}
+          showInsert={showInsert}
           returnFocus={() => keyboardOrigin.current?.focus()}
         />,
         toolbar,
@@ -514,7 +557,8 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
           if (event.altKey && event.key === "F10" && !composing.current &&
               !event.nativeEvent.isComposing && event.keyCode !== 229) {
             event.preventDefault();
-            toolbar?.querySelector<HTMLButtonElement>("button[aria-expanded]")?.focus({ preventScroll: true });
+            const more = toolbar?.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="Alt+F10"]');
+            more?.focus({ preventScroll: true });
           }
         } : undefined}
       >

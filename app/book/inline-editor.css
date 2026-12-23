@@ -56,60 +56,82 @@
   display: none;
 }
 
-@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
-  .book-inline-editor {
-    --insert-gutter: 24px;
-  }
+@media screen and (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  /* Adjacent vertical margins collapse to the larger margin. Cover only
+     that gap, leaving the text, its selection and the layout untouched. */
+  .book-inline-editor [data-inline-block]:has(> .book-paragraph-plus) {
+    --insert-gap: max(var(--insert-after, 1em), var(--insert-before, 0px));
 
-  /* Bridge the gap from the text to the button, including on tall blocks. */
-  .book-inline-editor [data-inline-block]:has(> .book-paragraph-plus)::before {
-    content: "";
-    position: absolute;
-    inset: 0 100% 0 auto;
-    width: var(--insert-gutter);
+    &:has(> h1) { --insert-after: calc(24px * 0.8); }
+    &:has(> h2) { --insert-after: calc(1.3em * 0.85); }
+    &:has(> h3) { --insert-after: calc(1.15em * 0.8); }
+    &:has(> :is(pre, table)) { --insert-after: 13px; }
+    &:has(> .book-callout) { --insert-after: calc(13px * 1.4); }
+    &:has(> figure) { --insert-after: 1.4em; }
+    &:has(> blockquote) { --insert-after: 1.5em; }
+    &:has(> hr) { --insert-after: 1.6em; }
+
+    &:has(+ [data-inline-block] > h2) { --insert-before: calc(1.3em * 1.7); }
+    &:has(+ [data-inline-block] > h3) { --insert-before: calc(1.15em * 1.5); }
+    &:has(+ [data-inline-block] > h4) { --insert-before: 1.5em; }
+    &:has(+ [data-inline-block] > :is(ul, ol)) { --insert-before: 1em; }
+    &:has(+ [data-inline-block] > :is(pre, table)) { --insert-before: 13px; }
+    &:has(+ [data-inline-block] > .book-callout) { --insert-before: calc(13px * 1.4); }
+    &:has(+ [data-inline-block] > figure) { --insert-before: 1.4em; }
+    &:has(+ [data-inline-block] > blockquote) { --insert-before: 1.5em; }
+    &:has(+ [data-inline-block] > hr) { --insert-before: 1.6em; }
+
+    /* Tight lower-level headings may have no gap. Use the toolbar there. */
+    &:has(> :is(h4, h5, h6)):has(+ [data-inline-block]) {
+      --insert-after: 0px;
+      &:has(+ [data-inline-block] > :is(p, h1, h5, h6)) > .book-paragraph-plus {
+        display: none;
+      }
+    }
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 100% 0 auto;
+      height: var(--insert-gap);
+      background: linear-gradient(var(--book-accent), var(--book-accent)) center / 100% 1px no-repeat;
+      opacity: 0;
+    }
+
+    &:is(:hover, :has(> .book-paragraph-plus:is(:focus-visible, [aria-expanded="true"]))) {
+      &::before { opacity: 0.4; }
+      & > .book-paragraph-plus {
+        opacity: 1;
+        pointer-events: auto;
+      }
+    }
   }
 
   .book-inline-editor .book-paragraph-plus {
     display: grid;
     place-items: center;
     position: absolute;
-    right: calc(100% + 4px);
-    bottom: -3px;
-    width: calc(var(--insert-gutter) - 4px);
-    height: 24px;
+    inset: calc(100% + var(--insert-gap) / 2) 0 auto;
+    transform: translateY(-50%);
+    margin-inline: auto;
+    width: 30px;
+    height: min(16px, var(--insert-gap));
     padding: 0;
-    border-radius: 5px;
-    font: 500 18px/1 Pretendard, Arial, sans-serif;
-    color: var(--book-ink);
+    border-radius: 8px;
+    font: 700 1em/1 Arial, sans-serif;
+    font-size-adjust: 0.8;
+    transition: none;
+    color: var(--book-accent);
+    background: var(--book-bg);
     opacity: 0;
     pointer-events: none;
     outline-offset: -2px;
     scroll-margin-top: 220px;
   }
 
-  .book-inline-editor [data-inline-block]:hover > .book-paragraph-plus,
-  .book-inline-editor .book-paragraph-plus:focus-visible {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
-  .book-inline-editor .book-paragraph-plus:is(:hover, :focus-visible) {
-    background: var(--book-bg);
-  }
-
-  .book-inline-editor [data-inline-block]:has(> .book-paragraph-plus:is(:hover, :focus-visible))::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 -0.5em;
-    height: 1px;
-    background: var(--book-accent);
-    pointer-events: none;
-  }
-}
-
-@media (min-width: 1280px) {
-  .book-inline-editor {
-    --insert-gutter: 32px;
+  .book-inline-editor [data-inline-block] > .book-paragraph-plus:is(:hover, :focus-visible, [aria-expanded="true"]) {
+    background: var(--book-ink);
+    color: var(--book-panel);
   }
 }
 
@@ -145,7 +167,7 @@
   min-width: 94px;
 }
 
-.book-paragraph-tools > button[aria-expanded] {
+.book-paragraph-tools > button[aria-keyshortcuts] {
   width: 38px;
 }
 

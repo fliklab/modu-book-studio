@@ -30,7 +30,7 @@ import { BookFace, BookPartsEditor, JacketPreview } from "./parts";
 import template from "../../content/book.json";
 import { createBookPatch, createManuscriptDiff, type BookSnapshot } from "./patch";
 import DiffPanel from "./diff-panel";
-import InlineEditor from "./inline-editor";
+import InlineEditor, { type InsertionTarget } from "./inline-editor";
 import { InlineHistory } from "./inline-history";
 import "./inline-editor.css";
 import "./diff-panel.css";
@@ -198,6 +198,7 @@ export default function BookStudio() {
   const documentRef = useRef<HTMLDivElement>(null);
   const focusBox = useRef(false);
   const [showSource, setShowSource] = useState(false);
+  const [insertionTarget, setInsertionTarget] = useState<InsertionTarget | null>(null);
   const [paragraphTools, setParagraphTools] = useState<HTMLSpanElement | null>(null);
   const [jump, setJump] = useState("");
   const [compact, setCompact] = useState(false);
@@ -541,6 +542,10 @@ export default function BookStudio() {
   }, [editorRevision]);
 
   function insertCallout(kind: CalloutKind) {
+    if (showSource && insertionTarget) {
+      insertionTarget.insert(kind);
+      return;
+    }
     const next = appendCallout(draft, book.format, kind);
     const { tree, error } = parseBook(next, book.format);
     const last = tree.children?.at(-1);
@@ -954,6 +959,7 @@ export default function BookStudio() {
               onTitleFont={(font) => update("titleFont", font)}
               font={settings.font}
               onFont={(font) => update("font", font)}
+              afterSelection={showSource && !!insertionTarget}
               onInsert={insertCallout}
             />
             <div className="book-editor-columns">
@@ -970,6 +976,7 @@ export default function BookStudio() {
                     key={editorRevision}
                     history={inlineHistory}
                     editing={showSource}
+                    onInsertionTarget={setInsertionTarget}
                     source={draft}
                     format={book.format}
                     onChange={setDraft}

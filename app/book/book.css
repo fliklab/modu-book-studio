@@ -970,7 +970,11 @@
 .book-insert {
   gap: 5px;
 }
-.book-insert > span { margin-right: 4px; }
+.book-insert > span {
+  min-width: 7em;
+  margin-right: 4px;
+  white-space: nowrap;
+}
 .book-insert button {
   min-height: 38px;
   padding-inline: 9px;

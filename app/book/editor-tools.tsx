@@ -29,13 +29,15 @@ export function FontPicker({ usage, font, onChange }: {
   );
 }
 
-export function ManuscriptTools({ titleFont, onTitleFont, font, onFont, onInsert }: {
+export function ManuscriptTools({ titleFont, onTitleFont, font, onFont, afterSelection, onInsert }: {
   titleFont: string;
   onTitleFont: (font: string) => void;
   font: string;
   onFont: (font: string) => void;
+  afterSelection?: boolean;
   onInsert: (kind: CalloutKind) => void;
 }) {
+  const location = afterSelection ? "선택한 단락 아래" : "본문 끝";
   return (
     <div className="book-manuscript-tools">
       <div className="book-font-picker">
@@ -46,8 +48,8 @@ export function ManuscriptTools({ titleFont, onTitleFont, font, onFont, onInsert
         <FontPicker usage="본문" font={font} onChange={onFont} />
         <span className="book-font-preview" role="img" aria-label="본문 서체 미리보기">가나다 Aa</span>
       </div>
-      <div className="book-insert" role="group" aria-label="본문 끝에 박스 추가">
-        <span>본문 끝에 추가</span>
+      <div className="book-insert" role="group" aria-label={`${location}에 박스 추가`}>
+        <span>{afterSelection ? location : "본문 끝에 추가"}</span>
         {calloutTypes.map(({ kind, label }) => (
           <button
             key={kind}
