@@ -1,0 +1,89 @@
+.book-editor-toolbar > .book-draft-tools {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 0;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.book-draft-tools > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.book-draft-tools button {
+  position: relative;
+  color: var(--book-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.book-draft-tools button::before {
+  content: "";
+  position: absolute;
+  inset: -8px -3px;
+}
+
+@media (max-width: 760px) {
+  .book-editor-toolbar > .book-draft-tools {
+    flex-basis: 100%;
+  }
+  .book-draft-tools > span {
+    margin-right: auto;
+  }
+  .book-draft-tools button::before {
+    inset-block: -4px;
+  }
+}
+
+.book-recovery {
+  width: min(420px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 20px;
+  border: 1px solid var(--book-line);
+  border-radius: 10px;
+  background: var(--book-panel);
+  color: var(--book-ink);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  font-size: 14px;
+}
+
+.book-recovery::backdrop {
+  background: #17191466;
+}
+
+.book-recovery h2 {
+  font-weight: 600;
+  font-size: 19px;
+  margin: 0 0 16px;
+  outline: none;
+}
+
+.book-recovery p {
+  margin: 0 0 12px;
+}
+
+.book-recovery select {
+  width: 100%;
+  min-height: 40px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--book-line);
+}
+
+.book-recovery > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.book-recovery > div:last-child {
+  justify-content: flex-end;
+  padding-top: 12px;
+  margin-top: 8px;
+  border-top: 1px solid var(--book-line);
+}

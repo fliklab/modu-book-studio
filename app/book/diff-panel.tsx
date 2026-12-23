@@ -17,11 +17,13 @@ export default function DiffPanel({
   open,
   patch,
   manuscriptDiff,
+  onApply,
   onClose,
 }: {
   open: boolean;
   patch: string;
   manuscriptDiff: string;
+  onApply?: () => string | undefined;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -47,13 +49,19 @@ export default function DiffPanel({
   );
   const shortened =
     lines.length > 2000 || lines.some((line) => line.length > 600);
-  async function copy() {
+  async function copy(value: string) {
     try {
-      await navigator.clipboard.writeText(patch);
+      await navigator.clipboard.writeText(value);
       setMessage("전체 변경사항을 복사했습니다.");
     } catch {
       setMessage("변경사항을 복사하지 못했습니다. .patch 파일로 저장해 주세요.");
     }
+  }
+  function applyAndCopy() {
+    const latest = onApply?.();
+    if (latest) void copy(latest);
+    else if (latest === "") setMessage("적용 후 원본과 동일해 복사할 변경사항이 없습니다.");
+    else setMessage("원고를 적용하지 못해 복사를 중단했습니다.");
   }
   function save() {
     const url = URL.createObjectURL(
@@ -89,6 +97,14 @@ export default function DiffPanel({
           ×
         </button>
       </header>
+      {onApply && (
+        <div className="book-diff-pending">
+          <strong>적용 전 원고는 아래 변경사항에 포함되지 않습니다.</strong>
+          <button type="button" className="book-mode-button" onClick={applyAndCopy}>
+            적용 후 변경사항 복사
+          </button>
+        </div>
+      )}
       <div className="book-diff-file">
         <code>content/book.json</code>
         <span>{patch ? "수정됨" : "변경사항 없음"}</span>
@@ -133,9 +149,11 @@ export default function DiffPanel({
         </div>
       ) : (
         <div className="book-diff-empty">
-          <h3>원본과 같은 책입니다.</h3>
+          <h3>{onApply ? "마지막 적용본은 원본과 같습니다." : "원본과 같은 책입니다."}</h3>
           <p>
-            원고나 책 정보, 겉장, 스타일, 재료를 바꾼 뒤 다시 적용해 주세요.
+            {onApply
+              ? "방금 고친 원고까지 보내려면 위에서 적용 후 변경사항 복사를 눌러 주세요."
+              : message || "원고나 책 정보, 겉장, 스타일, 재료를 바꾼 뒤 다시 적용해 주세요."}
           </p>
         </div>
       )}
@@ -153,7 +171,7 @@ export default function DiffPanel({
             <button className="book-mode-button" onClick={save}>
               .patch 파일 저장
             </button>
-            <button className="book-apply-button" onClick={copy}>
+            <button className="book-apply-button" onClick={() => copy(patch)}>
               변경사항 복사하기
             </button>
           </div>

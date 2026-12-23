@@ -22,3 +22,15 @@
 .book-diff-panel footer > div {
   flex-wrap: wrap;
 }
+
+.book-diff-pending {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+}

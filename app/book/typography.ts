@@ -70,6 +70,8 @@ export function validSettings(value: unknown): Settings {
       ? Math.min(max, Math.max(min, n))
       : fallback;
   return {
+    // Keep the snapshot's key order so a reload alone generates no patch.
+    ...defaults,
     typographyVersion: 2,
     size: typeof v.size === "string" && Object.hasOwn(sizes, v.size) ? v.size : defaults.size,
     titleFont: typeof v.titleFont === "string" && Object.hasOwn(fonts, v.titleFont)
