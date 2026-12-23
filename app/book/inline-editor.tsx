@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { BlockControls } from "./block-controls";
+import { startBlockDrag } from "./block-drag";
 import BlockInsertMenu from "./block-insert-menu";
 import { calloutPlaceholder, calloutTypes, type CalloutKind } from "./callouts";
 import { renderBook, type AstNode, type TextEditor } from "./content";
@@ -45,7 +47,7 @@ function atParagraphEdge(element: HTMLElement, forward: boolean) {
 
 type InsertMenu = {
   anchor: DOMRect | HTMLButtonElement;
-  action: Exclude<ParagraphAction, { type: "delete" }>;
+  action: Extract<ParagraphAction, { type: "insert" | "split" }>;
   origin: HTMLElement;
   range?: Range;
   caret: InlineCaret | null;
@@ -117,6 +119,12 @@ function ParagraphTools({ draft, selected, change, showInsert, returnFocus }: {
     if (more.current) showInsert(more.current, index);
   }
 
+  function run(action: ParagraphAction) {
+    setOpen(false);
+    more.current?.focus({ preventScroll: true });
+    change(action);
+  }
+
   return (
     <span
       ref={tools}
@@ -128,6 +136,17 @@ function ParagraphTools({ draft, selected, change, showInsert, returnFocus }: {
           setOpen(false);
       }}
       onKeyDown={event => {
+        if (open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+          event.preventDefault();
+          const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(
+            ".book-paragraph-options button:enabled",
+          ));
+          const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+          const direction = event.key === "ArrowUp" ? -1 : 1;
+          const next = current === -1 ? (direction === 1 ? 0 : -1) : (current + direction) % buttons.length;
+          buttons.at(next)?.focus();
+          return;
+        }
         if (event.key !== "Escape") return;
         event.preventDefault();
         if (open) {
@@ -166,6 +185,7 @@ function ParagraphTools({ draft, selected, change, showInsert, returnFocus }: {
       )}
       {open && (
         <span className="book-paragraph-options">
+          {selected !== null && <BlockControls blocks={draft.blocks} index={selected} run={run} />}
           {selected !== null && (
             <button type="button" aria-haspopup="menu" onClick={() => insertAt(selected)}>위에 추가</button>
           )}
@@ -174,11 +194,8 @@ function ParagraphTools({ draft, selected, change, showInsert, returnFocus }: {
             <button type="button" aria-haspopup="menu" onClick={() => insertAt(last + 1)}>맨 끝에 추가</button>
           )}
           {selected !== null && (draft.blocks[selected]?.type === "paragraph" || box) && (
-            <button type="button" className="book-paragraph-delete" onClick={() => {
-              setOpen(false);
-              more.current?.focus({ preventScroll: true });
-              change({ type: "delete", index: selected });
-            }}>
+            <button type="button" className="book-paragraph-delete"
+              onClick={() => run({ type: "delete", index: selected })}>
               {box ? "박스 삭제" : "단락 삭제"}
             </button>
           )}
@@ -204,7 +221,7 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
   const keyboardOrigin = useRef<HTMLElement | null>(null);
   const [history] = useState(() => sharedHistory ?? new InlineHistory());
   const [menu, setMenu] = useState<InsertMenu | null>(null);
-  const focus = useRef<{ index: number; previous?: boolean; box?: boolean; caret?: InlineCaret | null } | null>(null);
+  const focus = useRef<{ index: number; previous?: boolean; box?: boolean; oldFields?: number; caret?: InlineCaret | null } | null>(null);
   const beforeInput = useRef<InlineCaret | null>(null);
   const currentSource = useRef(source);
   const composing = useRef<{ source: string; caret: InlineCaret | null } | null>(null);
@@ -238,7 +255,9 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
     const block = previous || blocks.find(item => Number(item.dataset.inlineBlock) >= index)
       || blocks.at(-1);
     const fields = Array.from(block?.querySelectorAll<HTMLElement>(".book-inline-text") ?? []);
-    const target = fields.at(previous || request.box ? -1 : caret?.field ?? 0)
+    // Conversion adds or removes the default box title before the body.
+    const shift = request.oldFields === undefined ? 0 : fields.length - request.oldFields;
+    const target = fields.at(previous || request.box ? -1 : Math.max(0, (caret?.field ?? 0) + shift))
       ?? fields[0] ?? block ?? toolbar?.querySelector("button");
     target?.focus({ preventScroll: true });
     if (target?.isContentEditable) {
@@ -288,11 +307,22 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
       window.alert(error instanceof Error ? error.message : "단락을 변경할 수 없습니다.");
       return;
     }
+    const keepCaret = action.type === "move" || action.type === "convert";
+    const origin = keepCaret && container.current?.querySelector<HTMLElement>(
+      `[data-inline-block="${action.index}"]`,
+    );
+    if (origin) {
+      const active = origin.querySelector<HTMLElement>(".book-inline-text:focus");
+      if (active) caret = caretIn(active) ?? caret;
+      if (caret?.index !== action.index) caret = { index: action.index, field: 0, start: 0, end: 0 };
+    }
     history.record(currentSource.current, caret);
     focus.current = {
       index: insertedBlockIndex(action),
       previous: immediate,
-      box: action.type !== "delete" && !!action.kind,
+      box: (action.type === "insert" || action.type === "split") && !!action.kind,
+      oldFields: origin && action.type === "convert" ? origin.querySelectorAll(".book-inline-text").length : undefined,
+      caret: keepCaret ? caret : null,
     };
     replace(next);
   }, [draft, history, replace]);
@@ -425,6 +455,7 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
   // a structural change, including across mode switches and IME composition.
   const content = useMemo(() => {
     if (draft.error) return null;
+    const movable = draft.blocks.filter(node => node.type !== "definition").length > 1;
     return draft.blocks.map((node, index) => {
       if (node.type === "definition") return null;
       const canSplit = isPlainParagraph(node);
@@ -498,6 +529,28 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
           } : undefined}
         >
           {renderBook(node, `root-${index}`, "", editText)}
+          {editing && movable && (
+            <button
+              type="button"
+              className="book-block-grip"
+              tabIndex={-1}
+              aria-label="블록 이동"
+              title="드래그해서 이동하거나 클릭해 메뉴 열기"
+              onPointerDown={event => {
+                if (composing.current) return;
+                startBlockDrag(event, to => change({ type: "move", index, to }));
+              }}
+              onClick={event => {
+                // Pointer release activates only a stationary grip. Native
+                // clicks after an aborted drag must not open the menu.
+                if (event.detail !== 0 || composing.current) return;
+                setSelected(index);
+                const more = toolbar?.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="Alt+F10"]');
+                more?.focus({ preventScroll: true });
+                more?.click();
+              }}
+            />
+          )}
           {editing && (
             <button
               type="button"
@@ -516,7 +569,7 @@ export default function InlineEditor({ source, format, onChange, toolbar, editin
         </div>
       );
     });
-  }, [draft, showInsert, editing, history, command]);
+  }, [draft, showInsert, editing, history, command, change, toolbar]);
 
   return (
     <>

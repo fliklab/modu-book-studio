@@ -44,29 +44,137 @@ export function isPlainParagraph(node: AstNode) {
     node.children[0].type === "text";
 }
 
+export type BlockKind = "paragraph" | CalloutKind;
+type BlockAction =
+  | { type: "move"; index: number; to: number }
+  | { type: "convert"; index: number; kind: BlockKind };
+
 export type ParagraphAction =
+  | BlockAction
   | { type: "insert"; index: number; kind?: CalloutKind }
   | { type: "delete"; index: number }
   | { type: "split"; index: number; left: string; right: string; kind?: CalloutKind };
 
+export function blockKind(node: AstNode): BlockKind | undefined {
+  if (node.type === "paragraph") return "paragraph";
+  if (node.type === "markdownCallout") return node.calloutKind;
+  if (node.name === "Callout") {
+    // Ambiguous attributes cannot safely be collapsed to a single title.
+    const names = node.attributes?.map(attribute => attribute.name);
+    if (names && new Set(names).size !== names.length) return;
+    const type = node.attributes?.find(attribute => attribute.name === "type")?.value;
+    return calloutTypes.find(item => item.kind === type)?.kind;
+  }
+}
+
 export function isCalloutBlock(node: AstNode) {
-  if (node.type === "markdownCallout") return true;
-  if (node.name !== "Callout") return false;
-  const type = node.attributes?.find(attribute => attribute.name === "type")?.value;
-  return calloutTypes.some(item => item.kind === type);
+  return node.type !== "paragraph" && !!blockKind(node);
+}
+
+function boxBody(node: AstNode) {
+  return node.children?.slice(node.type === "markdownCallout" ? 1 : 0) ?? [];
+}
+
+export function canConvertToParagraph(node: AstNode) {
+  if (!isCalloutBlock(node)) return false;
+  const body = boxBody(node);
+  return body.length === 1 && body[0].type === "paragraph" &&
+    !node.attributes?.some(attr => attr.name !== "type" && attr.name !== "title");
+}
+
+export function adjacentBlockIndex(blocks: AstNode[], index: number, direction: -1 | 1) {
+  for (let i = index + direction; blocks[i]; i += direction) {
+    if (blocks[i].type !== "definition") return i;
+  }
+  return -1;
 }
 
 export function insertedBlockIndex(action: ParagraphAction) {
+  if (action.type === "move") return action.to;
   if (action.type !== "split") return action.index;
   return action.kind && !action.left ? action.index : action.index + 1;
 }
 
-function offsets(node: AstNode) {
+function offsets(node: { position?: SourcePosition }) {
   const start = node.position?.start.offset;
   const end = node.position?.end?.offset;
   if (start === undefined || end === undefined)
     throw new Error("단락 위치를 확인할 수 없습니다.");
   return { start, end };
+}
+
+// Reordering changes positions and generated section IDs. Everything else,
+// including reference targets and inline styles, must survive a round trip.
+function structure(blocks: AstNode[]) {
+  return JSON.stringify(blocks, function (key, value) {
+    if (key === "position" || (key === "identifier" &&
+        (this.type === "heading" || this.name === "Chapter" || this.name === "Section"))) return;
+    return value;
+  });
+}
+
+function convertBlock(source: string, node: AstNode, kind: BlockKind, format: string, newline: string) {
+  const before = blockKind(node);
+  const next = calloutTypes.find(item => item.kind === kind);
+  const error = "본문 단락이나 팁, 주의, 요약 박스를 선택해 주세요.";
+  if (!before || (!next && kind !== "paragraph")) throw new Error(error);
+  const { start, end } = offsets(node);
+  const raw = source.slice(start, end);
+  if (before === "paragraph" && next) {
+    const replacement = calloutSource(format, next.kind, newline, raw);
+    const expected: AstNode = format === "mdx" ? {
+      type: "mdxJsxFlowElement", name: "Callout",
+      attributes: [
+        { type: "mdxJsxAttribute", name: "type", value: next.kind },
+        { type: "mdxJsxAttribute", name: "title", value: next.label },
+      ],
+      children: [node],
+    } : {
+      type: "markdownCallout", children: [{ type: "text", value: next.label }, node],
+      calloutKind: next.kind,
+    };
+    return { replacement, expected };
+  }
+  const md = node.type === "markdownCallout";
+  const title = md ? node.children?.[0].value : node.attributes?.find(attr => attr.name === "title")?.value;
+  const standard = title === calloutTypes.find(item => item.kind === before)?.label;
+  if (!next) {
+    if (!canConvertToParagraph(node)) throw new Error("본문이 한 단락인 박스만 단락으로 바꿀 수 있습니다.");
+    const [expected] = boxBody(node);
+    const body = offsets(expected);
+    let replacement = source.slice(body.start, body.end);
+    // Only strip the quote prefix from continuation lines, including CRLF.
+    if (md) replacement = replacement.replace(/(\r\n?|\n) {0,3}>[ \t]?/g, "$1");
+    if (standard || typeof title !== "string" || !title.trim()) return { replacement, expected };
+    const heading = `**${literalSource(title)}**`;
+    const children: AstNode[] = [{ type: "strong", children: [{ type: "text", value: title }] }];
+    const blank = replacement === emptyParagraph;
+    if (!blank) children.push({ type: "break" }, ...(expected.children ?? []));
+    return {
+      replacement: blank ? heading : `${heading}  ${newline}${replacement}`,
+      expected: { ...expected, children },
+    };
+  }
+  // Keep the original box body and custom title verbatim when switching styles.
+  if (md) {
+    const [header, ...body] = node.children!;
+    const marker = `[!${before.toUpperCase()}] `;
+    const { start: from, end: to } = offsets(header);
+    const replacement = source.slice(start, from - marker.length) + `[!${next.kind.toUpperCase()}] ` +
+      (standard ? next.label : source.slice(from, to)) + source.slice(to, end);
+    const expected = { ...node, calloutKind: next.kind,
+      children: [standard ? { ...header, value: next.label } : header, ...body] };
+    return { replacement, expected };
+  }
+  const edits: SourceEdit[] = [];
+  const attributes = node.attributes?.map(attr => {
+    const value = attr.name === "type" ? next.kind : attr.name === "title" && standard ? next.label : undefined;
+    if (!value) return attr;
+    const range = offsets(attr);
+    edits.push({ start: range.start - start, end: range.end - start, replacement: `${attr.name}="${value}"` });
+    return { ...attr, value };
+  });
+  return { replacement: applyTextEdits(raw, edits), expected: { ...node, attributes } };
 }
 
 type Run = { text: string; style: string };
@@ -117,7 +225,9 @@ export class InlineDraft {
     const parsed = parseBook(this.body, format);
     this.error = parsed.error;
     this.blocks = parsed.tree.children ?? [];
-    for (const node of this.blocks) {
+    for (const block of this.blocks) {
+      const node = isCalloutBlock(block) ? boxBody(block)[0] : block;
+      if (!node) continue;
       if (!isPlainParagraph(node)) continue;
       const text = node.children![0];
       const { start, end } = offsets(text);
@@ -197,6 +307,68 @@ export class InlineDraft {
     return null;
   }
 
+  private transform(action: BlockAction, newline: string): InlineDraft {
+    const invalid = "원고의 서식을 유지할 수 없어 블록 변경을 취소했습니다. 앞뒤 내용을 확인해 주세요.";
+    // Pending edits can change both the offsets and the effective box title.
+    if (this.edits.size) {
+      const live = new InlineDraft(this.source, this.format);
+      if (live.error || live.blocks.length !== this.blocks.length ||
+          this.blocks.some((node, i) => node.type !== live.blocks[i].type ||
+            blockKind(node) !== blockKind(live.blocks[i]))) throw new Error(invalid);
+      return live.transform(action, newline);
+    }
+    const { index } = action;
+    const node = this.blocks[index];
+    if (!node || node.type === "definition") throw new Error("옮기거나 바꿀 블록을 선택해 주세요.");
+    const expected = this.blocks.slice();
+    const edits: SourceEdit[] = [];
+    if (action.type === "convert") {
+      if (blockKind(node) === action.kind) return this;
+      const converted = convertBlock(this.body, node, action.kind, this.format, newline);
+      expected[index] = converted.expected;
+      edits.push({ ...offsets(node), replacement: converted.replacement });
+    } else {
+      const { to } = action;
+      if (!Number.isInteger(to) || !this.blocks[to] || this.blocks[to].type === "definition")
+        throw new Error("블록을 옮길 위치를 확인해 주세요.");
+      if (to === index) return this;
+      // Reuse visible slots. Definitions stay in their original positions.
+      const step = index < to ? 1 : -1;
+      let slot = index;
+      while (slot !== to) {
+        const adjacent = adjacentBlockIndex(this.blocks, slot, step);
+        expected[slot] = this.blocks[adjacent];
+        slot = adjacent;
+      }
+      expected[to] = node;
+      for (const [i, block] of expected.entries()) {
+        if (block === this.blocks[i]) continue;
+        const { start, end } = offsets(block);
+        edits.push({ ...offsets(this.blocks[i]), replacement: this.body.slice(start, end) });
+      }
+    }
+    const shape = structure(expected);
+    const attempt = () => {
+      const next = new InlineDraft(this.prefix + applyTextEdits(this.body, edits), this.format);
+      return !next.error && structure(next.blocks) === shape ? next : null;
+    };
+    const direct = attempt();
+    if (direct) return direct;
+    // A heading may touch the following paragraph. Two paragraphs in those
+    // same slots need a blank line to avoid silently merging.
+    const changed = new Set(edits.map(edit => edit.start));
+    for (let i = 1; i < this.blocks.length; i++) {
+      const left = offsets(this.blocks[i - 1]);
+      const right = offsets(this.blocks[i]);
+      if ((changed.has(left.start) || changed.has(right.start)) &&
+          /^[ \t]*(?:\r\n?|\n)[ \t]*$/.test(this.body.slice(left.end, right.start)))
+        edits.push({ start: left.end, end: left.end, replacement: newline });
+    }
+    const separated = edits.length > changed.size && attempt();
+    if (!separated) throw new Error(invalid);
+    return separated;
+  }
+
   change(action: ParagraphAction) {
     const { index } = action;
     const node = this.blocks[index];
@@ -205,6 +377,7 @@ export class InlineDraft {
     let edits: SourceEdit[] = [...this.edits.values()];
     if (this.error || !Number.isInteger(index) || index < 0 || index > this.blocks.length)
       throw new Error("원고에서 단락 위치를 확인할 수 없습니다.");
+    if (action.type === "move" || action.type === "convert") return this.transform(action, newline);
 
     const expected = this.blocks.map(block => block.type);
     const kind = action.type === "delete" ? undefined : action.kind;

@@ -9,11 +9,11 @@ export type CalloutKind = (typeof calloutTypes)[number]["kind"];
 
 export const calloutPlaceholder = "내용을 입력하세요.";
 
-export function calloutSource(format: string, kind: CalloutKind, newline: string) {
+export function calloutSource(format: string, kind: CalloutKind, newline: string, body = calloutPlaceholder) {
   const { label } = calloutTypes.find((item) => item.kind === kind)!;
   const lines = format === "mdx"
-    ? [`<Callout type="${kind}" title="${label}">`, calloutPlaceholder, "</Callout>"]
-    : [`> [!${kind.toUpperCase()}] ${label}`, ">", `> ${calloutPlaceholder}`];
+    ? [`<Callout type="${kind}" title="${label}">`, body, "</Callout>"]
+    : [`> [!${kind.toUpperCase()}] ${label}`, ">", "> " + body.replace(/\r\n?|\n/g, "$&> ")];
   return lines.join(newline);
 }
 

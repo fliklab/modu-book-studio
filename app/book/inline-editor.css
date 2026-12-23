@@ -52,11 +52,68 @@
   pointer-events: none;
 }
 
-.book-inline-editor .book-paragraph-plus {
+.book-inline-editor .book-paragraph-plus,
+.book-inline-editor .book-block-grip {
   display: none;
 }
 
 @media screen and (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  /* The handle occupies only the existing gutter. The keyboard and touch
+     equivalents are in the same toolbar as the paragraph actions. */
+  .book-inline-editor .book-block-grip {
+    display: grid;
+    position: absolute;
+    inset: 0 100% auto auto;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    opacity: 0;
+    cursor: grab;
+    color: var(--book-muted);
+    user-select: none;
+  }
+
+  .book-inline-editor .book-block-grip::before {
+    content: "";
+    width: 10px;
+    height: 15px;
+    background: radial-gradient(circle, currentColor 1.25px, transparent 1.5px) 0 0 / 5px 5px;
+  }
+
+  .book-inline-editor [data-inline-block]:has(> h1) > .book-block-grip {
+    top: calc(24px * 1.2);
+  }
+
+  .book-inline-editor [data-inline-block]:is(:hover, :focus-within, [data-drag-source]) > .book-block-grip {
+    opacity: 1;
+  }
+
+  .book-inline-editor .book-block-grip:hover {
+    background-color: var(--book-bg);
+  }
+
+  .book-inline-editor [data-drag-source] {
+    opacity: 0.55;
+    & > .book-block-grip { cursor: grabbing; }
+    & > .book-paragraph-plus, &::before { visibility: hidden; }
+  }
+
+  .book-inline-editor [data-block-drop]::after {
+    content: "";
+    position: absolute;
+    inset: -6px 0 auto;
+    height: 2px;
+    background: var(--book-accent);
+    pointer-events: none;
+  }
+
+  .book-inline-editor [data-block-drop="after"]::after {
+    top: calc(100% + var(--insert-gap) / 2 - 1px);
+  }
+}
+
+@media screen {
   /* Adjacent vertical margins collapse to the larger margin. Cover only
      that gap, leaving the text, its selection and the layout untouched. */
   .book-inline-editor [data-inline-block]:has(> .book-paragraph-plus) {
@@ -98,7 +155,7 @@
       opacity: 0;
     }
 
-    &:is(:hover, :has(> .book-paragraph-plus:is(:focus-visible, [aria-expanded="true"]))) {
+    &:has(> .book-paragraph-plus:is(:focus-visible, [aria-expanded="true"])) {
       &::before { opacity: 0.4; }
       & > .book-paragraph-plus {
         opacity: 1;
@@ -132,6 +189,39 @@
   .book-inline-editor [data-inline-block] > .book-paragraph-plus:is(:hover, :focus-visible, [aria-expanded="true"]) {
     background: var(--book-ink);
     color: var(--book-panel);
+  }
+}
+
+/* Keyboard focus and an open menu pin a single insertion point. Otherwise
+   show the selected gap on touch or compact screens until a mouse hovers. */
+@media screen and (max-width: 767px), screen and (hover: none), screen and (any-pointer: coarse) {
+  .book-inline-editor [data-inline-block] > .book-paragraph-plus {
+    width: 44px;
+    background: var(--book-ink);
+    color: var(--book-panel);
+    font-size-adjust: none;
+  }
+  .book-inline-editor:not(:has(.book-paragraph-plus:is(:focus-visible, [aria-expanded="true"]))) [data-inline-selected] {
+    &::before { opacity: 0.4; }
+    & > .book-paragraph-plus { opacity: 1; pointer-events: auto; }
+  }
+}
+
+@media screen and (hover: hover) and (pointer: fine) {
+  .book-inline-editor:not(:has(.book-paragraph-plus:is(:focus-visible, [aria-expanded="true"]))) {
+    & [data-inline-block]:hover {
+      &::before { opacity: 0.4; }
+      & > .book-paragraph-plus { opacity: 1; pointer-events: auto; }
+    }
+    &:has(> [data-inline-block]:hover) [data-inline-selected]:not(:hover) {
+      &::before, & > .book-paragraph-plus { opacity: 0; pointer-events: none; }
+    }
+  }
+}
+
+@media screen and (max-width: 760px) {
+  .book-inline-editor [data-inline-block]:has(> .book-paragraph-plus):has(> h1) {
+    --insert-after: calc(21px * 0.8);
   }
 }
 
@@ -180,12 +270,13 @@
   top: calc(100% + 4px);
   left: 0;
   display: grid;
+  width: max-content;
   padding: 4px;
   border: 1px solid var(--book-line);
   border-radius: 7px;
   background: var(--book-panel);
   box-shadow: 0 6px 18px #15150f14;
-  max-height: calc(100dvh - 190px);
+  max-height: max(60px, 100dvh - 200px);
   overflow: auto;
 }
 
@@ -194,6 +285,37 @@
   min-height: 42px;
   padding-inline: 12px;
   font-size: 13px;
+}
+
+.book-block-moves,
+.book-block-kinds {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 2px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--book-line);
+}
+
+.book-block-kinds {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.book-block-kinds > span {
+  grid-column: 1 / -1;
+  padding: 8px 12px 0;
+  font-size: 12px;
+}
+
+.book-paragraph-options :is(.book-block-moves, .book-block-kinds) button {
+  justify-content: center;
+  padding-inline: 7px;
+  min-width: 44px;
+}
+
+.book-block-kinds button[aria-pressed="true"] {
+  opacity: 1;
+  background: var(--book-bg);
+  font-weight: 600;
 }
 
 .book-paragraph-options .book-paragraph-delete {
