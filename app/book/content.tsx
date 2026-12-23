@@ -249,7 +249,6 @@ export function renderBook(
           href={safeUrl(node.url || "")}
           target="_blank"
           rel="noreferrer"
-          onClick={editText ? (event) => event.preventDefault() : undefined}
         >
           {children}
         </a>
@@ -314,7 +313,7 @@ export function renderBook(
           <Figure
             key={key}
             src={attributes.src || ""}
-            alt={attributes.alt}
+            alt={attributes.alt || (editText ? attributes.caption : undefined)}
             caption={editableAttribute("caption")}
           />
         );

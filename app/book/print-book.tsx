@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import type { Book } from "./content";
 import { BookFace } from "./parts";
 import type { Leaf } from "./structure";
@@ -39,20 +38,21 @@ function PrintedPage({ book, leaf }: { book: Book; leaf: Leaf }) {
   );
 }
 
-function PrintOptions({
-  app,
+export default function PrintBook({
+  target,
   book,
   settings,
   leaves,
   measured,
   onClose,
 }: PrintProps & {
-  app: HTMLElement;
+  target: "pdf" | "print";
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const output = useRef<HTMLDivElement>(null);
   const title = useId();
+  const pdf = target === "pdf";
   const [count, setCount] = useState<PagesPerSheet>(1);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
@@ -72,7 +72,7 @@ function PrintOptions({
 
   useEffect(() => {
     const root = output.current!;
-    const source = app.querySelector<HTMLElement>(
+    const source = root.closest(".book-app")?.querySelector<HTMLElement>(
       ".book-measure .book-columns",
     );
     let disposed = false;
@@ -134,7 +134,7 @@ function PrintOptions({
     return () => {
       disposed = true;
     };
-  }, [app, book, settings, leaves, measured, count]);
+  }, [book, settings, leaves, measured, count]);
 
   return (
     <>
@@ -145,7 +145,7 @@ function PrintOptions({
         onClose={onClose}
         onKeyDown={(event) => event.stopPropagation()}
       >
-        <h2 id={title}>책 인쇄 · PDF 저장</h2>
+        <h2 id={title}>{pdf ? "PDF 저장" : "책 인쇄"}</h2>
         <p>
           {paper.name} · 표지 포함 전체 {leaves.length}쪽
         </p>
@@ -173,8 +173,10 @@ function PrintOptions({
           {error ? <p>{error}</p> : !ready && <p>책을 준비하고 있습니다.</p>}
         </div>
         <p>
-          인쇄 창에서 한 면에 인쇄할 페이지 수는 1로 두고 배경 그래픽을 켜세요.
-          파일로 보관하려면 ‘PDF로 저장’을 선택하세요.
+          {pdf
+            ? "다음 인쇄 창에서 ‘PDF로 저장’을 선택하세요."
+            : "다음 인쇄 창에서 프린터와 용지를 선택하세요."}{" "}
+          한 면에 인쇄할 페이지 수는 1로 두고 배경 그래픽을 켜세요.
         </p>
         <div className="book-print-actions">
           <button type="button" onClick={() => dialog.current?.close()}>
@@ -185,7 +187,7 @@ function PrintOptions({
             disabled={!ready}
             onClick={() => window.print()}
           >
-            인쇄 창 열기
+            {pdf ? "PDF 저장 창 열기" : "인쇄 창 열기"}
           </button>
         </div>
       </dialog>
@@ -199,30 +201,6 @@ function PrintOptions({
           </div>
         ))}
       </div>
-    </>
-  );
-}
-
-export default function PrintBook(props: PrintProps) {
-  const [app, setApp] = useState<HTMLElement | null>(null);
-  return (
-    <>
-      <button
-        type="button"
-        className="book-print-trigger"
-        disabled={!props.measured || !props.leaves.length}
-        aria-haspopup="dialog"
-        onClick={(event) =>
-          setApp(event.currentTarget.closest<HTMLElement>(".book-app"))
-        }
-      >
-        인쇄
-      </button>
-      {app &&
-        createPortal(
-          <PrintOptions {...props} app={app} onClose={() => setApp(null)} />,
-          app,
-        )}
     </>
   );
 }

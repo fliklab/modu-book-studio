@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaults, sizes, validSettings, printPresets, matchingPreset,
+import { defaults, fonts, sizes, validSettings, printPresets, matchingPreset,
   mmToPx, pxToMm, ptToPx, pxToPt } from "../app/book/typography";
 
 test("paper, type and margins use the same physical unit scale", () => {
@@ -19,12 +19,29 @@ test("paper, type and margins use the same physical unit scale", () => {
 test("every print preset survives validation and leaves usable text space", () => {
   assert.equal(matchingPreset(defaults), "essay");
   for (const preset of printPresets) {
-    const settings = validSettings({ ...defaults, ...preset.values });
+    const settings = validSettings({ ...defaults, titleFont: "serif", ...preset.values });
     assert.equal(matchingPreset(settings), preset.id);
+    assert.equal(settings.titleFont, "serif");
     const paper = sizes[settings.size as keyof typeof sizes];
     assert.ok(paper.width - 2 * settings.margin > settings.fontSize * 15);
     assert.ok(paper.height - 2 * settings.margin - 40 > settings.fontSize * settings.lineHeight * 15);
   }
+});
+
+test("title and body fonts validate independently, including books saved before titleFont", () => {
+  assert.equal(defaults.titleFont, "cafe24ProSlim");
+  assert.equal(fonts.cafe24ProSlim.name, "카페24 PRO Slim");
+  assert.equal(fonts.cafe24ProSlim.value, '"Cafe24 PRO Slim", "Noto Sans KR", Arial, sans-serif');
+  for (const titleFont of [undefined, null, 7, "missing", "constructor", "__proto__"]) {
+    const settings = validSettings({ titleFont, font: "notoSerif" });
+    assert.equal(settings.titleFont, defaults.titleFont);
+    assert.equal(settings.font, "notoSerif");
+  }
+  const titleOnly = validSettings({ titleFont: "notoSans", font: "missing" });
+  assert.equal(titleOnly.titleFont, "notoSans");
+  assert.equal(titleOnly.font, defaults.font);
+  assert.equal(matchingPreset(titleOnly), "essay");
+  assert.equal(validSettings({ font: "cafe24ProSlim" }).font, "cafe24ProSlim");
 });
 
 test("migrate the old default once without overwriting custom typography or reading preferences", () => {

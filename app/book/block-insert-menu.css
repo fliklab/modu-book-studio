@@ -1,0 +1,51 @@
+.book-block-insert-menu {
+  position: fixed;
+  z-index: 60;
+  width: 164px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--book-line);
+  border-radius: 7px;
+  background: var(--book-panel);
+  color: var(--book-ink);
+  box-shadow: 0 6px 18px #15150f14;
+}
+
+.book-block-insert-menu button[role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding-inline: 11px;
+  border-radius: 5px;
+  outline-offset: -2px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.book-block-insert-menu button:is(:hover, :focus) {
+  background: var(--book-bg);
+}
+
+.book-block-insert-menu svg {
+  color: var(--callout-color, var(--book-ink));
+}
+
+.book-block-insert-menu button span {
+  margin-inline-start: auto;
+  color: var(--book-muted);
+  visibility: hidden;
+}
+
+.book-block-insert-menu button:focus-visible span {
+  visibility: visible;
+}
+
+@media (pointer: coarse) {
+  .book-block-insert-menu button[role="menuitem"] {
+    min-height: 44px;
+  }
+}

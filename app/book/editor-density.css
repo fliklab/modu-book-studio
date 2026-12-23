@@ -1,0 +1,85 @@
+/* Keep the editor independent of the book's reading and print typography. */
+@media screen {
+  .book-editor #nd-page {
+    padding-top: 12px;
+    row-gap: 12px;
+  }
+
+  .book-editor .book-doc-title textarea:first-child {
+    font-size: 24px;
+    line-height: 1.35;
+  }
+
+  .book-editor .book-document,
+  .book-editor .book-font-preview {
+    font-size: 14px;
+  }
+
+  .book-editor .book-document h1 {
+    font-size: 24px;
+    padding-top: 1.2em;
+  }
+
+  .book-editor .book-document > h1 {
+    margin-bottom: 0.8em;
+  }
+
+  /* Avoid compounding relative type reductions inside the manuscript. */
+  .book-editor .book-document :is(.book-callout, table, pre, code) {
+    font-size: 13px;
+  }
+
+  .book-editor .book-document figcaption {
+    font-size: 12px;
+  }
+
+  .book-editor .book-inline-status {
+    margin-bottom: 8px;
+    line-height: 1.6;
+  }
+
+  .book-editor .book-parts-fields {
+    gap: 20px 24px;
+  }
+
+  .book-editor .book-parts-fields h3 {
+    font-size: 13px;
+  }
+}
+
+@media screen and (min-width: 761px) {
+  .book-editor .book-doc-title {
+    gap: 6px;
+  }
+
+  .book-editor #nd-sidebar a {
+    font-size: 13px;
+  }
+
+  .book-editor #nd-sidebar a[data-active] {
+    font-size: 12px;
+    min-height: 36px;
+  }
+}
+
+@media screen and (min-width: 761px) and (pointer: fine) {
+  .book-editor .book-doc-title :is(input, textarea),
+  .book-editor .book-parts-fields textarea {
+    font-size: 13px;
+  }
+}
+
+@media screen and (max-width: 760px) {
+  .book-editor .book-doc-title textarea:first-child,
+  .book-editor .book-document h1 {
+    font-size: 21px;
+  }
+
+  .book-editor .book-document {
+    font-size: 15px;
+  }
+
+  .book-editor .book-document h1 {
+    padding-top: 0.75em;
+  }
+}

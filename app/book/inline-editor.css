@@ -1,15 +1,50 @@
+/* Leave the manuscript's own vertical margins intact. The controls never
+   participate in block layout or alter the width of an edited line. */
 .book-inline-editor [data-inline-block] {
-  scroll-margin-top: 120px;
+  position: relative;
+  scroll-margin-top: 220px;
 }
 
-.book-inline-editor [data-inline-block] > p {
-  margin-bottom: 0;
+.book-inline-editor :is([data-inline-block], .book-inline-text) {
+  scroll-margin-bottom: 24px;
+}
+
+.book-inline-editor [data-inline-block] > h1 {
+  margin-bottom: 0.8em;
+}
+
+/* Inline formatting splits the editable text into spans. Paint only the
+   paragraph, heading, table cell, caption or callout title containing them. */
+.book-inline-editor :is(p, h1, h2, h3, h4, h5, h6, td, figcaption, .book-callout > strong):has(.book-inline-text[contenteditable]) {
+  &:hover,
+  &:has(.book-inline-text:focus) {
+    background-color: color-mix(in srgb, var(--book-ink) 5%, transparent);
+  }
+
+  &:has(.book-inline-text:focus) {
+    outline: 1px solid var(--book-muted);
+    outline-offset: 4px;
+  }
+
+  &:is(td) {
+    outline-offset: -1px;
+  }
+
+  & .book-inline-text:focus {
+    outline: none;
+  }
+}
+
+/* Keep the action target identifiable when focus moves up to the toolbar. */
+.book-editor-toolbar:has(.book-paragraph-tools:is(:focus-within, :hover), .book-paragraph-options)
+  ~ .book-editor-columns [data-inline-selected]:not(:focus-within) {
+  outline: 1px solid var(--book-muted);
+  outline-offset: 4px;
 }
 
 .book-plain-paragraph > p > .book-inline-text {
   display: block;
   min-height: 1.5em;
-  scroll-margin-top: 120px;
 }
 
 .book-plain-paragraph .book-inline-text:empty::before {
@@ -17,49 +52,169 @@
   pointer-events: none;
 }
 
-.book-paragraph-actions {
-  display: flex;
+.book-inline-editor .book-paragraph-plus {
+  display: none;
+}
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .book-inline-editor {
+    --insert-gutter: 24px;
+  }
+
+  /* Bridge the gap from the text to the button, including on tall blocks. */
+  .book-inline-editor [data-inline-block]:has(> .book-paragraph-plus)::before {
+    content: "";
+    position: absolute;
+    inset: 0 100% 0 auto;
+    width: var(--insert-gutter);
+  }
+
+  .book-inline-editor .book-paragraph-plus {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    right: calc(100% + 4px);
+    bottom: -3px;
+    width: calc(var(--insert-gutter) - 4px);
+    height: 24px;
+    padding: 0;
+    border-radius: 5px;
+    font: 500 18px/1 Pretendard, Arial, sans-serif;
+    color: var(--book-ink);
+    opacity: 0;
+    pointer-events: none;
+    outline-offset: -2px;
+    scroll-margin-top: 220px;
+  }
+
+  .book-inline-editor [data-inline-block]:hover > .book-paragraph-plus,
+  .book-inline-editor .book-paragraph-plus:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .book-inline-editor .book-paragraph-plus:is(:hover, :focus-visible) {
+    background: var(--book-bg);
+  }
+
+  .book-inline-editor [data-inline-block]:has(> .book-paragraph-plus:is(:hover, :focus-visible))::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -0.5em;
+    height: 1px;
+    background: var(--book-accent);
+    pointer-events: none;
+  }
+}
+
+@media (min-width: 1280px) {
+  .book-inline-editor {
+    --insert-gutter: 32px;
+  }
+}
+
+/* Reuse the sticky editor toolbar, also on touch screens. */
+.book-paragraph-slot:empty {
+  display: none;
+}
+
+.book-paragraph-slot,
+.book-paragraph-tools {
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 4px 0 12px;
-  margin-inline-start: -8px;
 }
 
-.book-inline-editor .book-paragraph-actions > span {
-  padding-inline-start: 8px;
-  color: var(--book-muted);
-  font: 400 13px/1.6 Pretendard, Arial, sans-serif;
-  word-break: keep-all;
+.book-paragraph-tools {
+  position: relative;
+  color: var(--book-ink);
 }
 
-.book-inline-editor [data-inline-block] > :is(h1, h2, h3, h4, h5, h6) {
-  margin-bottom: 0;
-}
-
-.book-inline-editor .book-paragraph-actions button {
+.book-paragraph-tools button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  min-height: 32px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--book-muted);
-  font: 500 13px/1.5 Pretendard, Arial, sans-serif;
-  word-break: keep-all;
+  white-space: nowrap;
+  min-height: 38px;
+  padding-inline: 8px;
+  border-radius: 5px;
+  outline-offset: -2px;
 }
 
-.book-inline-editor .book-paragraph-actions button:hover,
-.book-inline-editor .book-paragraph-actions button:focus-visible {
+.book-paragraph-tools > button:first-child {
+  min-width: 94px;
+}
+
+.book-paragraph-tools > button[aria-expanded] {
+  width: 38px;
+}
+
+.book-paragraph-tools button:is(:hover, :focus-visible, [aria-expanded="true"]) {
   background: var(--book-bg);
-  color: var(--book-ink);
 }
 
-@media (pointer: coarse) {
-  .book-inline-editor .book-paragraph-actions button {
-    min-height: 44px;
+.book-paragraph-options {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  padding: 4px;
+  border: 1px solid var(--book-line);
+  border-radius: 7px;
+  background: var(--book-panel);
+  box-shadow: 0 6px 18px #15150f14;
+  max-height: calc(100dvh - 190px);
+  overflow: auto;
+}
+
+.book-paragraph-options button {
+  justify-content: flex-start;
+  min-height: 42px;
+  padding-inline: 12px;
+  font-size: 13px;
+}
+
+.book-paragraph-options .book-paragraph-delete {
+  color: #a33014;
+}
+
+.book-app[data-theme="night"] .book-paragraph-delete {
+  color: #ffae98;
+}
+
+/* Account for the 240px Fumadocs sidebar on smaller laptops. */
+@media (max-width: 460px), (min-width: 768px) and (max-width: 920px) {
+  .book-editor-toolbar:has(.book-paragraph-slot) > div {
+    gap: 4px;
+  }
+
+  .book-paragraph-slot + .book-text-button {
+    width: 36px;
+    outline-offset: -2px;
+  }
+
+  .book-paragraph-slot + .book-text-button > span {
+    display: none;
+  }
+
+  .book-paragraph-slot ~ .book-mode-button,
+  .book-paragraph-slot ~ .book-apply-button {
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 390px) {
+  .book-paragraph-slot ~ .book-mode-button svg,
+  .book-paragraph-tools > button:first-child > span {
+    display: none;
+  }
+
+  .book-paragraph-tools > button:first-child {
+    min-width: 68px;
+    padding-inline: 2px;
+  }
+
+  .book-editor-toolbar .book-paragraph-slot ~ :is(.book-apply-button, .book-mode-button) {
+    padding-inline: 5px;
   }
 }

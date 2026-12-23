@@ -1,9 +1,13 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { renderBook, type TextEditor } from "./content";
-import { InlineDraft, isPlainParagraph, type ParagraphAction } from "./inline-source";
-import "./inline-editor.css";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import BlockInsertMenu from "./block-insert-menu";
+import { calloutPlaceholder, calloutTypes } from "./callouts";
+import { renderBook, type AstNode, type TextEditor } from "./content";
+import { InlineHistory, type InlineCaret } from "./inline-history";
+import { moveInlineCaret, revealInlineCaret } from "./inline-navigation";
+import { InlineDraft, insertedBlockIndex, isCalloutBlock, isPlainParagraph, type ParagraphAction } from "./inline-source";
 
 function readText(element: HTMLElement) {
   // Browsers leave a filler <br> after deleting the last character.
@@ -21,126 +25,501 @@ function splitAtCaret(element: HTMLElement) {
   before.setStart(element, 0);
   const value = readText(element);
   // If a browser represents line breaks with elements, the DOM range can
-  // count differently from innerText. Keep native Enter in that case.
+  // count differently from innerText. Insert after the whole block instead.
   if (element.childElementCount && element.textContent !== value) return;
   const offset = before.toString().length;
   return { left: value.slice(0, offset), right: value.slice(offset) };
 }
 
-export default function InlineEditor({ source, format, onChange }: {
+// Text, links and emphasis have separate editing hosts. A host edge is not
+// a paragraph edge if another run, image, line break or code span follows it.
+function atParagraphEdge(element: HTMLElement, forward: boolean) {
+  const paragraph = element.closest("[data-inline-block] > p");
+  if (!paragraph) return false;
+  for (let run = element; run !== paragraph; run = run.parentElement!) {
+    if (forward ? run.nextSibling : run.previousSibling) return false;
+  }
+  const parts = splitAtCaret(element);
+  return !!parts && !(forward ? parts.right : parts.left);
+}
+
+type InsertMenu = {
+  anchor: DOMRect;
+  action: Exclude<ParagraphAction, { type: "delete" }>;
+  origin: HTMLElement;
+  range?: Range;
+  caret: InlineCaret | null;
+};
+
+function caretIn(element: HTMLElement): InlineCaret | null {
+  const block = element.closest<HTMLElement>("[data-inline-block]");
+  const selection = window.getSelection();
+  if (!block || !selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (!element.contains(range.commonAncestorContainer)) return null;
+  const before = range.cloneRange();
+  before.setStart(element, 0);
+  const end = before.toString().length;
+  return {
+    index: Number(block.dataset.inlineBlock),
+    field: Array.from(block.querySelectorAll(".book-inline-text")).indexOf(element),
+    start: end - range.toString().length,
+    end,
+  };
+}
+
+// Only a simple, untitled or default-titled empty box is disposable.
+// Extra paragraphs, inline formatting and images all require confirmation.
+function emptyBlock(node: AstNode, element: HTMLElement) {
+  const value = readText(element);
+  if (isPlainParagraph(node)) return !value;
+  if (!isCalloutBlock(node) || node.attributes?.some(attr =>
+    attr.name !== "type" && attr.name !== "title")) return false;
+  const box = element.closest<HTMLElement>(".book-callout");
+  if (!box || box.querySelector(":scope > p > .book-inline-text") !== element) return false;
+  const body = node.children?.slice(node.type === "markdownCallout" ? 1 : 0);
+  if (body?.length !== 1 || !isPlainParagraph(body[0])) return false;
+  const title = box.querySelector(":scope > strong")?.textContent;
+  const label = calloutTypes.find(item => item.kind === box.dataset.kind)?.label;
+  if (title && title !== label) return false;
+  return !value || (value === calloutPlaceholder && window.getSelection()?.toString() === value);
+}
+
+function ParagraphTools({ draft, selected, change, returnFocus }: {
+  draft: InlineDraft;
+  selected: number | null;
+  change: (action: ParagraphAction) => void;
+  returnFocus: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const tools = useRef<HTMLSpanElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const last = draft.blocks.findLastIndex(block => block.type !== "definition");
+  const empty = last < 0;
+  const box = selected !== null && isCalloutBlock(draft.blocks[selected]);
+
+  useEffect(() => {
+    if (!open) return;
+    function outside(event: PointerEvent) {
+      if (!tools.current?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+
+  function run(action: ParagraphAction) {
+    if (open) {
+      setOpen(false);
+      more.current?.focus({ preventScroll: true });
+    }
+    change(action);
+  }
+
+  return (
+    <span
+      ref={tools}
+      className="book-paragraph-tools"
+      role="group"
+      aria-label="단락 작업"
+      onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+          setOpen(false);
+      }}
+      onKeyDown={event => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        if (open) {
+          setOpen(false);
+          more.current?.focus();
+        } else {
+          returnFocus();
+        }
+      }}
+    >
+      <button
+        type="button"
+        aria-label={empty ? "첫 단락 추가" : selected === null ? "맨 끝에 단락 추가" : "아래에 추가"}
+        onClick={() => run({ type: "insert", index: (selected ?? last) + 1 })}
+      >
+        <span aria-hidden="true">＋</span>
+        {empty ? "첫 단락 추가" : selected === null ? "끝에 추가" : "아래에 추가"}
+      </button>
+      {!empty && (
+        <button
+          ref={more}
+          type="button"
+          aria-label="단락 더보기"
+          aria-keyshortcuts="Alt+F10"
+          title="단락 더보기 (Alt+F10)"
+          aria-expanded={open}
+          onClick={() => setOpen(value => !value)}
+        >
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="currentColor">
+            <circle cx="3" cy="9" r="1.5" />
+            <circle cx="9" cy="9" r="1.5" />
+            <circle cx="15" cy="9" r="1.5" />
+          </svg>
+        </button>
+      )}
+      {open && (
+        <span className="book-paragraph-options">
+          <button type="button" onClick={() => run({ type: "insert", index: 0 })}>맨 앞에 단락 추가</button>
+          {selected !== null && (
+            <button type="button" onClick={() => run({ type: "insert", index: last + 1 })}>맨 끝에 단락 추가</button>
+          )}
+          {selected !== null && (draft.blocks[selected]?.type === "paragraph" || box) && (
+            <button type="button" className="book-paragraph-delete" onClick={() => run({ type: "delete", index: selected })}>
+              {box ? "박스 삭제" : "단락 삭제"}
+            </button>
+          )}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export default function InlineEditor({ source, format, onChange, toolbar, editing, history: sharedHistory }: {
+  history?: InlineHistory;
+  editing: boolean;
+  toolbar: HTMLSpanElement | null;
   source: string;
   format: string;
   onChange: (source: string) => void;
 }) {
   const [draft, setDraft] = useState(() => new InlineDraft(source, format));
   const [revision, setRevision] = useState(0);
+  const [selected, setSelected] = useState<number | null>(null);
   const container = useRef<HTMLDivElement>(null);
-  const focusIndex = useRef<number | null>(null);
-  const composing = useRef(false);
+  const keyboardOrigin = useRef<HTMLElement | null>(null);
+  const [history] = useState(() => sharedHistory ?? new InlineHistory());
+  const [menu, setMenu] = useState<InsertMenu | null>(null);
+  const focus = useRef<{ index: number; previous?: boolean; box?: boolean; caret?: InlineCaret | null } | null>(null);
+  const beforeInput = useRef<InlineCaret | null>(null);
+  const currentSource = useRef(source);
+  const composing = useRef<{ source: string; caret: InlineCaret | null } | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
   useLayoutEffect(() => {
-    if (focusIndex.current === null || !container.current) return;
-    const root = container.current;
-    const block = root.querySelector(`[data-inline-block="${focusIndex.current}"]`);
-    const target = block?.querySelector<HTMLElement>(".book-inline-text, button")
-      ?? root.querySelector<HTMLElement>("button");
-    focusIndex.current = null;
-    target?.focus();
-    if (target?.isContentEditable) window.getSelection()?.collapse(target, 0);
-  }, [draft]);
+    if (!editing) {
+      setSelected(null);
+      keyboardOrigin.current = null;
+      composing.current = null;
+      setMenu(null);
+    }
+  }, [editing]);
 
-  // Keep exactly the same DOM while typing, including during IME composition.
-  const content = useMemo(() => {
-    function change(action: ParagraphAction) {
-      if (composing.current) return;
-      if (action.type === "delete" && !window.confirm("이 단락을 삭제할까요? 단락 안의 서식과 이미지도 함께 삭제됩니다.")) return;
-      let next: InlineDraft;
-      try {
-        next = draft.change(action);
-      } catch (error) {
-        window.alert(error instanceof Error ? error.message : "단락을 변경할 수 없습니다.");
+  useLayoutEffect(() => {
+    if (selected === null) return;
+    const block = container.current?.querySelector(`[data-inline-block="${selected}"]`);
+    block?.setAttribute("data-inline-selected", "");
+    return () => block?.removeAttribute("data-inline-selected");
+  }, [draft, selected]);
+
+  useLayoutEffect(() => {
+    const request = focus.current;
+    if (!request || !container.current) return;
+    focus.current = null;
+    const { index, caret } = request;
+    const blocks = Array.from(container.current.querySelectorAll<HTMLElement>("[data-inline-block]"));
+    const previous = request.previous && blocks.findLast(item =>
+      Number(item.dataset.inlineBlock) < index && item.querySelector(".book-inline-text"));
+    const block = previous || blocks.find(item => Number(item.dataset.inlineBlock) >= index)
+      || blocks.at(-1);
+    const fields = Array.from(block?.querySelectorAll<HTMLElement>(".book-inline-text") ?? []);
+    const target = fields.at(previous || request.box ? -1 : caret?.field ?? 0)
+      ?? fields[0] ?? block ?? toolbar?.querySelector("button");
+    target?.focus({ preventScroll: true });
+    if (target?.isContentEditable) {
+      const selection = window.getSelection();
+      if (request.box) selection?.selectAllChildren(target);
+      else {
+        const text = target.firstChild instanceof Text ? target.firstChild : target;
+        const max = text instanceof Text ? text.length : 0;
+        const start = previous ? max : Math.min(caret?.start ?? 0, max);
+        selection?.setBaseAndExtent(text, start, text, Math.min(caret?.end ?? start, max));
+      }
+      history.lastCaret = caretIn(target);
+      if (selection?.isCollapsed && selection.rangeCount && target.textContent) {
+        revealInlineCaret(target, selection);
         return;
       }
-      focusIndex.current = action.type === "split" ? action.index + 1
-        : action.type === "delete" ? Math.min(action.index, next.blocks.length - 1)
-        : action.index;
-      setDraft(next);
-      setRevision(value => value + 1);
-      onChangeRef.current(next.source);
     }
+    target?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [draft, toolbar, history]);
 
-    function addButton(index: number, label: string) {
-      return (
-        <button type="button" onClick={() => change({ type: "insert", index })}>
-          <span aria-hidden="true">＋</span>{label}
-        </button>
-      );
+  const replace = useCallback((next: InlineDraft) => {
+    beforeInput.current = null;
+    currentSource.current = next.source;
+    setSelected(null);
+    setDraft(next);
+    setRevision(value => value + 1);
+    onChangeRef.current(currentSource.current);
+  }, []);
+
+  const change = useCallback((action: ParagraphAction, caret = history.lastCaret, immediate = false) => {
+    if (composing.current) return;
+    if (action.type === "delete" && !immediate) {
+      const paragraph = container.current?.querySelector(`[data-inline-block="${action.index}"] > :is(p, .book-callout)`);
+      if (!paragraph) return;
+      const box = paragraph.matches(".book-callout");
+      const label = box ? "박스" : "단락";
+      const value = paragraph.textContent?.trim().replace(/\s+/g, " ")
+        || paragraph.querySelector("img")?.alt || (paragraph.querySelector("img") ? "이미지" : `빈 ${label}`);
+      const chars = Array.from(value);
+      const preview = chars.slice(0, 46).join("") + (chars.length > 46 ? "…" : "");
+      if (!window.confirm(`이 ${box ? "박스를" : "단락을"} 삭제할까요?\n\n“${preview}”\n\n${label} 안의 서식과 이미지도 함께 삭제됩니다.`)) return;
     }
+    let next: InlineDraft;
+    try {
+      next = draft.change(action);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "단락을 변경할 수 없습니다.");
+      return;
+    }
+    history.record(currentSource.current, caret);
+    focus.current = {
+      index: insertedBlockIndex(action),
+      previous: immediate,
+      box: action.type !== "delete" && !!action.kind,
+    };
+    replace(next);
+  }, [draft, history, replace]);
 
+  const command = useCallback((element: HTMLElement, key: string) => {
+    const index = Number(element.closest<HTMLElement>("[data-inline-block]")?.dataset.inlineBlock);
+    const node = draft.blocks[index];
+    if (!node) return false;
+    if (key === "Backspace" && emptyBlock(node, element)) {
+      change({ type: "delete", index }, caretIn(element), true);
+      return true;
+    }
+    if (key === "Backspace" || key === "Delete") {
+      const forward = key === "Delete";
+      if (node.type !== "paragraph" || !atParagraphEdge(element, forward)) return false;
+      const left = forward ? index : index - 1;
+      const joined = draft.join(left);
+      if (!joined) return false;
+      const { field, offset } = joined;
+      history.record(currentSource.current, caretIn(element));
+      focus.current = {
+        index: left,
+        caret: { index: left, field, start: offset, end: offset },
+      };
+      replace(joined.draft);
+      return true;
+    }
+    if (key !== "Enter") return false;
+    const parts = isPlainParagraph(node) && splitAtCaret(element);
+    const selection = window.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined;
+    const rect = range?.getBoundingClientRect();
+    setMenu({
+      anchor: rect?.height ? rect : element.getBoundingClientRect(),
+      action: parts ? { type: "split", index, ...parts } : { type: "insert", index: index + 1 },
+      origin: element,
+      range,
+      caret: caretIn(element),
+    });
+    return true;
+  }, [change, draft, history, replace]);
+
+  useLayoutEffect(() => {
+    const root = container.current;
+    if (!editing || !root) return;
+    function restore(redo: boolean) {
+      const active = document.activeElement;
+      const caret = active instanceof HTMLElement && active.matches(".book-inline-text")
+        ? caretIn(active) : history.lastCaret;
+      const step = redo ? history.redo(currentSource.current, caret)
+        : history.undo(currentSource.current, caret);
+      if (!step) return;
+      focus.current = { index: step.caret?.index ?? 0, caret: step.caret };
+      replace(new InlineDraft(step.source, format));
+    }
+    let modified = false;
+    function shortcut(event: KeyboardEvent) {
+      modified = event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
+      if (event.defaultPrevented || event.isComposing || composing.current || event.keyCode === 229 ||
+          event.altKey || !(event.ctrlKey || event.metaKey)) return;
+      const z = event.key.toLowerCase() === "z" || event.code === "KeyZ";
+      const y = event.ctrlKey && !event.metaKey && !event.shiftKey &&
+        (event.key.toLowerCase() === "y" || event.code === "KeyY");
+      if (!z && !y) return;
+      event.preventDefault();
+      restore(y || event.shiftKey);
+    }
+    function release() {
+      modified = false;
+    }
+    // React's synthetic beforeinput omits inputType. Virtual keyboards can
+    // dispatch these commands without a corresponding hardware keydown.
+    function before(event: InputEvent) {
+      const element = event.target;
+      if (!(element instanceof HTMLElement) || !element.matches(".book-inline-text") ||
+          event.isComposing || composing.current) return;
+      if (event.cancelable && (event.inputType === "historyUndo" || event.inputType === "historyRedo")) {
+        event.preventDefault();
+        restore(event.inputType === "historyRedo");
+        return;
+      }
+      const key = event.inputType === "insertParagraph" ? "Enter"
+        : event.inputType === "deleteContentBackward" ? "Backspace"
+        : event.inputType === "deleteContentForward" ? "Delete" : null;
+      if (!modified && key && event.cancelable && command(element, key)) {
+        event.preventDefault();
+        return;
+      }
+      beforeInput.current = caretIn(element);
+    }
+    root.addEventListener("keydown", shortcut);
+    root.addEventListener("keyup", release);
+    toolbar?.addEventListener("keydown", shortcut);
+    root.addEventListener("beforeinput", before);
+    return () => {
+      root.removeEventListener("keydown", shortcut);
+      root.removeEventListener("keyup", release);
+      toolbar?.removeEventListener("keydown", shortcut);
+      root.removeEventListener("beforeinput", before);
+    };
+  }, [command, editing, format, history, replace, toolbar]);
+
+  // Both modes keep the same keyed spans. Native edits stay in the DOM until
+  // a structural change, including across mode switches and IME composition.
+  const content = useMemo(() => {
     if (draft.error) return null;
-    const last = draft.blocks.findLastIndex(node => node.type !== "definition");
-    return (
-      <>
-        <div className="book-paragraph-actions">
-          {addButton(0, last < 0 ? "첫 단락 추가" : "맨 앞에 단락 추가")}
-          <span>일반 단락에서 Enter로 단락 나누기 · Shift+Enter로 줄바꿈</span>
+    return draft.blocks.map((node, index) => {
+      if (node.type === "definition") return null;
+      const canSplit = isPlainParagraph(node);
+      const editText: TextEditor = (value, position, attribute) => {
+        if (position?.start.offset === undefined || position.end?.offset === undefined)
+          return value;
+        const text = value.replace(/\r\n?/g, "\n");
+        if (!editing) {
+          return <span key={position.start.offset} className="book-inline-text">{text}</span>;
+        }
+        const update = (element: HTMLElement, inputType: string) => {
+          const previous = currentSource.current;
+          draft.update(position, value, readText(element), attribute);
+          const next = draft.source;
+          if (previous !== next) {
+            currentSource.current = next;
+            if (!composing.current) {
+              history.record(previous, beforeInput.current ?? history.lastCaret, caretIn(element), inputType);
+            }
+            onChangeRef.current(next);
+          }
+          beforeInput.current = null;
+        };
+        return (
+          <span
+            key={position.start.offset}
+            className="book-inline-text"
+            contentEditable="plaintext-only"
+            suppressContentEditableWarning
+            role="textbox"
+            aria-label={attribute === "caption" ? "이미지 캡션 편집" : attribute === "title" ? "박스 제목 편집" : value ? `본문 편집: ${value.slice(0, 40)}` : "새 단락 입력"}
+            aria-multiline="true"
+            tabIndex={0}
+            spellCheck={false}
+            onBlur={event => {
+              history.lastCaret = caretIn(event.currentTarget) ?? history.lastCaret;
+            }}
+            onInput={event => update(event.currentTarget, (event.nativeEvent as InputEvent).inputType)}
+            onCompositionStart={event => {
+              composing.current = { source: currentSource.current, caret: caretIn(event.currentTarget) };
+            }}
+            onCompositionEnd={event => {
+              const start = composing.current;
+              update(event.currentTarget, "insertCompositionText");
+              composing.current = null;
+              if (start && start.source !== currentSource.current) {
+                history.record(start.source, start.caret, caretIn(event.currentTarget), "insertText");
+              }
+            }}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
+              moveInlineCaret(event);
+              if (event.defaultPrevented || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return;
+              if ((event.key === "Enter" || event.key === "Backspace" || event.key === "Delete") &&
+                  command(event.currentTarget, event.key)) event.preventDefault();
+            }}
+          >{text}</span>
+        );
+      };
+      return (
+        <div
+          key={index}
+          data-inline-block={index}
+          tabIndex={editing ? -1 : undefined}
+          className={canSplit ? "book-plain-paragraph" : undefined}
+          onFocus={editing ? () => setSelected(index) : undefined}
+          onClick={editing ? event => {
+            const target = event.target as Element;
+            if (target.closest("a")) event.preventDefault();
+            if (!target.closest("button")) setSelected(index);
+          } : undefined}
+        >
+          {renderBook(node, `root-${index}`, "", editText)}
+          {editing && (
+            <button
+              type="button"
+              className="book-paragraph-plus"
+              aria-label="아래에 단락 추가"
+              onClick={() => change({ type: "insert", index: index + 1 })}
+            >
+              ＋
+            </button>
+          )}
         </div>
-        {draft.blocks.map((node, index) => {
-          if (node.type === "definition") return null;
-          const canSplit = isPlainParagraph(node);
-          const editText: TextEditor = (value, position, attribute) => {
-            if (position?.start.offset === undefined || position.end?.offset === undefined)
-              return value;
-            const update = (element: HTMLElement) => {
-              draft.update(position, value, readText(element), attribute);
-              onChangeRef.current(draft.source);
-            };
-            return (
-              <span
-                key={position.start.offset}
-                className="book-inline-text"
-                contentEditable="plaintext-only"
-                suppressContentEditableWarning
-                role="textbox"
-                aria-label={attribute === "caption" ? "이미지 캡션 편집" : attribute === "title" ? "박스 제목 편집" : value ? `본문 편집: ${value.slice(0, 40)}` : "새 단락 입력"}
-                aria-multiline="true"
-                tabIndex={0}
-                spellCheck={false}
-                onInput={event => update(event.currentTarget)}
-                onCompositionStart={() => { composing.current = true; }}
-                onCompositionEnd={event => {
-                  composing.current = false;
-                  update(event.currentTarget);
-                }}
-                onKeyDown={event => {
-                  if (!canSplit || event.key !== "Enter" || event.shiftKey || event.altKey ||
-                      event.metaKey || event.ctrlKey || event.nativeEvent.isComposing ||
-                      composing.current || event.keyCode === 229) return;
-                  const parts = splitAtCaret(event.currentTarget);
-                  if (!parts) return;
-                  event.preventDefault();
-                  change({ type: "split", index, ...parts });
-                }}
-              >{value.replace(/\r\n?/g, "\n")}</span>
-            );
-          };
-          return (
-            <div key={index} data-inline-block={index} className={canSplit ? "book-plain-paragraph" : undefined}>
-              {renderBook(node, `root-${index}`, "", editText)}
-              <div className="book-paragraph-actions">
-                {addButton(index + 1, index === last ? "맨 끝에 단락 추가" : "단락 추가")}
-                {node.type === "paragraph" && (
-                  <button type="button" onClick={() => change({ type: "delete", index })}>단락 삭제</button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </>
-    );
-  }, [draft]);
+      );
+    });
+  }, [draft, change, editing, history, command]);
 
-  return <div key={revision} ref={container} className="book-inline-editor">{content}</div>;
+  return (
+    <>
+      {editing && menu && (
+        <BlockInsertMenu
+          anchor={menu.anchor}
+          onPick={kind => {
+            setMenu(null);
+            change(kind === "paragraph" ? menu.action : { ...menu.action, kind }, menu.caret);
+          }}
+          onCancel={restore => {
+            setMenu(null);
+            if (!restore) return;
+            menu.origin.focus({ preventScroll: true });
+            if (menu.range) {
+              window.getSelection()?.removeAllRanges();
+              window.getSelection()?.addRange(menu.range);
+            }
+          }}
+        />
+      )}
+      {editing && toolbar && !draft.error && createPortal(
+        <ParagraphTools
+          draft={draft}
+          selected={selected}
+          change={change}
+          returnFocus={() => keyboardOrigin.current?.focus()}
+        />,
+        toolbar,
+      )}
+      <div
+        key={revision}
+        ref={container}
+        className="book-inline-editor"
+        onFocus={editing ? event => { keyboardOrigin.current = event.target; } : undefined}
+        onKeyDown={editing ? event => {
+          if (event.altKey && event.key === "F10" && !composing.current &&
+              !event.nativeEvent.isComposing && event.keyCode !== 229) {
+            event.preventDefault();
+            toolbar?.querySelector<HTMLButtonElement>("button[aria-expanded]")?.focus({ preventScroll: true });
+          }
+        } : undefined}
+      >
+        {content}
+      </div>
+    </>
+  );
 }
