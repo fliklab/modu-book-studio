@@ -1,5 +1,6 @@
 import { calloutSource, calloutTypes, type CalloutKind } from "./callouts";
-import { parseBook, type AstNode, type SourcePosition } from "./content";
+import { parseBook, safeUrl, type AstNode, type SourcePosition } from "./content";
+import { canReplaceFigure, figureData, type FigureData } from "./figure-source";
 
 export type SourceEdit = { start: number; end: number; replacement: string };
 
@@ -20,7 +21,23 @@ export function textEdit(
   const end = position?.end?.offset;
   if (start === undefined || end === undefined) return null;
   const literal = literalSource(value);
-  return { start, end, replacement: attribute ? `${attribute}="${literal}"` : literal };
+  const wrapped = attribute && attribute !== "markdownCaption";
+  return { start, end, replacement: wrapped ? `${attribute}="${literal}"` : literal };
+}
+
+function figureSource({ src, alt, caption, width }: FigureData, format: string) {
+  if (!safeUrl(src, true) || src.startsWith("#") || /[\u0000-\u001f\\]/.test(src))
+    throw new Error("이미지 주소 또는 파일 형식을 확인해 주세요.");
+  if (!Number.isInteger(width) || width < 25 || width > 100)
+    throw new Error("이미지 너비는 25~100% 사이에서 정해 주세요.");
+  // Keep base64 data intact. Only escape characters that could close the URL
+  // or attribute, or be interpreted as an entity by Markdown.
+  const url = src.replace(/[&"<>]/g, char => `&#${char.charCodeAt(0)};`);
+  const label = literalSource(alt);
+  const text = literalSource(caption);
+  return format === "mdx"
+    ? `<Figure src="${url}" alt="${label}" caption="${text}" width="${width}" />`
+    : `![${label}](<${url}> "[폭 ${width}%] ${text}")`;
 }
 
 export function applyTextEdits(source: string, edits: Iterable<SourceEdit>): string {
@@ -47,6 +64,8 @@ export function isPlainParagraph(node: AstNode) {
 export type BlockKind = "paragraph" | CalloutKind;
 type BlockAction =
   | { type: "move"; index: number; to: number }
+  | { type: "duplicate"; index: number }
+  | { type: "figure"; index: number; figure: FigureData; replace?: boolean; split?: { left: string; right: string } }
   | { type: "convert"; index: number; kind: BlockKind };
 
 export type ParagraphAction =
@@ -56,7 +75,7 @@ export type ParagraphAction =
   | { type: "split"; index: number; left: string; right: string; kind?: CalloutKind };
 
 export function blockKind(node: AstNode): BlockKind | undefined {
-  if (node.type === "paragraph") return "paragraph";
+  if (node.type === "paragraph" && !figureData(node)) return "paragraph";
   if (node.type === "markdownCallout") return node.calloutKind;
   if (node.name === "Callout") {
     // Ambiguous attributes cannot safely be collapsed to a single title.
@@ -91,6 +110,8 @@ export function adjacentBlockIndex(blocks: AstNode[], index: number, direction: 
 
 export function insertedBlockIndex(action: ParagraphAction) {
   if (action.type === "move") return action.to;
+  if (action.type === "duplicate") return action.index + 1;
+  if (action.type === "figure") return action.index + (action.split?.left ? 1 : 0);
   if (action.type !== "split") return action.index;
   return action.kind && !action.left ? action.index : action.index + 1;
 }
@@ -101,6 +122,23 @@ function offsets(node: { position?: SourcePosition }) {
   if (start === undefined || end === undefined)
     throw new Error("단락 위치를 확인할 수 없습니다.");
   return { start, end };
+}
+
+function duplicateSource(source: string, node: AstNode) {
+  let { start, end } = offsets(node);
+  while (start > 0 && /[ \t]/.test(source[start - 1])) start--;
+  const raw = source.slice(start, end);
+  if (node.type !== "list") return raw;
+  // Markdown merges adjacent lists with identical markers. Change only the
+  // copied list's outer markers, leaving item numbers and nested lists intact.
+  return applyTextEdits(raw, (node.children ?? []).map(item => {
+    const marker = offsets(item).start - start;
+    const offset = marker + (raw.slice(marker, marker + 9).match(/^\d+/)?.[0].length ?? 0);
+    const replacement = node.ordered
+      ? (raw[offset] === "." ? ")" : ".")
+      : (raw[offset] === "-" ? "+" : "-");
+    return { start: offset, end: offset + 1, replacement };
+  }));
 }
 
 // Reordering changes positions and generated section IDs. Everything else,
@@ -239,6 +277,15 @@ export class InlineDraft {
     return this.prefix + applyTextEdits(this.body, this.edits.values());
   }
 
+  figureAt(index: number): FigureData | null {
+    const node = this.blocks[index];
+    if (!node) return null;
+    const figure = figureData(node);
+    const start = node.attributes?.find(attr => attr.name === "caption")?.position?.start.offset;
+    const edit = start === undefined ? undefined : this.edits.get(start);
+    return figure && edit ? { ...figure, caption: edit.value } : figure;
+  }
+
   update(position: SourcePosition, original: string, value: string, attribute?: string) {
     const edit = textEdit(position, value, attribute);
     if (!edit) return;
@@ -307,6 +354,23 @@ export class InlineDraft {
     return null;
   }
 
+  private insertion(index: number, content: string, newline: string): SourceEdit {
+    const previous = this.blocks[index - 1];
+    const node = this.blocks[index];
+    const gap = newline.repeat(2);
+    let start = previous ? offsets(previous).end : 0;
+    let replacement = gap + content;
+    if (!previous) replacement = content + (this.body ? gap : "");
+    else if (node && !this.body.startsWith(gap, start)) {
+      // ATX and Setext headings don't require a blank line before prose.
+      if (previous.type === "heading" && this.body.startsWith(newline, start)) {
+        start += newline.length;
+        replacement = content + gap;
+      } else if (node.type !== "heading") replacement += newline;
+    }
+    return { start, end: start, replacement };
+  }
+
   private transform(action: BlockAction, newline: string): InlineDraft {
     const invalid = "원고의 서식을 유지할 수 없어 블록 변경을 취소했습니다. 앞뒤 내용을 확인해 주세요.";
     // Pending edits can change both the offsets and the effective box title.
@@ -319,10 +383,33 @@ export class InlineDraft {
     }
     const { index } = action;
     const node = this.blocks[index];
-    if (!node || node.type === "definition") throw new Error("옮기거나 바꿀 블록을 선택해 주세요.");
+    if (action.type !== "figure" && (!node || node.type === "definition"))
+      throw new Error("옮기거나 바꿀 블록을 선택해 주세요.");
     const expected = this.blocks.slice();
     const edits: SourceEdit[] = [];
-    if (action.type === "convert") {
+    if (action.type === "figure") {
+      const { figure, split, replace } = action;
+      const parts = [figureSource(figure, this.format)];
+      if (replace) {
+        if (split || !node || !canReplaceFigure(node)) throw new Error(invalid);
+      } else if (split) {
+        if (!node || !isPlainParagraph(node) ||
+            split.left + split.right !== node.children![0].value?.replace(/\r\n?/g, "\n")) throw new Error(invalid);
+        if (split.left) parts.unshift(literalSource(split.left));
+        if (split.right) parts.push(literalSource(split.right));
+      }
+      const replacement = parts.join(newline.repeat(2));
+      const fragment = new InlineDraft(replacement, this.format);
+      const parsed = fragment.figureAt(split?.left ? 1 : 0);
+      if (fragment.error || fragment.blocks.length !== parts.length || !parsed ||
+          parsed.src !== figure.src || parsed.alt !== figure.alt || parsed.caption !== figure.caption ||
+          parsed.width !== figure.width) throw new Error(invalid);
+      expected.splice(index, replace || split ? 1 : 0, ...fragment.blocks);
+      edits.push(replace || split ? { ...offsets(node), replacement } : this.insertion(index, replacement, newline));
+    } else if (action.type === "duplicate") {
+      expected.splice(index + 1, 0, node);
+      edits.push(this.insertion(index + 1, duplicateSource(this.body, node), newline));
+    } else if (action.type === "convert") {
       if (blockKind(node) === action.kind) return this;
       const converted = convertBlock(this.body, node, action.kind, this.format, newline);
       expected[index] = converted.expected;
@@ -377,30 +464,19 @@ export class InlineDraft {
     let edits: SourceEdit[] = [...this.edits.values()];
     if (this.error || !Number.isInteger(index) || index < 0 || index > this.blocks.length)
       throw new Error("원고에서 단락 위치를 확인할 수 없습니다.");
-    if (action.type === "move" || action.type === "convert") return this.transform(action, newline);
+    if (action.type === "move" || action.type === "convert" ||
+        action.type === "duplicate" || action.type === "figure") return this.transform(action, newline);
 
     const expected = this.blocks.map(block => block.type);
     const kind = action.type === "delete" ? undefined : action.kind;
     const box = kind ? calloutSource(this.format, kind, newline) : undefined;
     const boxType = this.format === "mdx" ? "mdxJsxFlowElement" : "markdownCallout";
     if (action.type === "insert") {
-      const previous = this.blocks[index - 1];
-      let start = previous ? offsets(previous).end : 0;
-      const content = box ?? emptyParagraph;
-      let replacement = gap + content;
-      if (!previous) replacement = content + (this.body ? gap : "");
-      else if (node && !this.body.startsWith(gap, start)) {
-        // ATX and Setext headings don't require a blank line before prose.
-        if (previous.type === "heading" && this.body.startsWith(newline, start)) {
-          start += newline.length;
-          replacement = content + gap;
-        } else if (node.type !== "heading") replacement += newline;
-      }
-      edits.push({ start, end: start, replacement });
+      edits.push(this.insertion(index, box ?? emptyParagraph, newline));
       expected.splice(index, 0, box ? boxType : "paragraph");
     } else {
-      if (!node || (node.type !== "paragraph" && !isCalloutBlock(node)))
-        throw new Error("본문 단락이나 박스를 선택해 주세요.");
+      if (!node || (node.type !== "paragraph" && !isCalloutBlock(node) && !figureData(node)))
+        throw new Error("본문 단락이나 박스, 이미지를 선택해 주세요.");
       let { start, end } = offsets(node);
       // Discard pending edits only inside the range being replaced. For a
       // split, left/right already include the latest text from the live DOM.
