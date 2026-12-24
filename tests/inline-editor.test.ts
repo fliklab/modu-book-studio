@@ -35,9 +35,10 @@ test("editor modes share the same text, whitespace, block structure and anchors"
   assert.match(preview, /<img [^>]*alt="사진 설명"/);
   assert.match(editable, /contenteditable="plaintext-only"/i);
   assert.match(editable, /아래에 단락 추가/);
-  // Only editing attributes and the out-of-flow insertion buttons may differ.
+  // Only editing attributes and out-of-flow block controls may differ.
   assert.equal(editable
     .replace(/<button [^>]*>＋<\/button>/g, "")
+    .replace(/<button [^>]*class="book-block-grip"[^>]*><\/button>/g, "")
     .replace(/ tabindex="-1"/gi, "")
     .replace(/(<span class="book-inline-text")[^>]*>/g, "$1>"), preview);
 });

@@ -5,6 +5,7 @@ import remarkMdx from "remark-mdx";
 import remarkGfm from "remark-gfm";
 
 import { calloutTypes, parseMarkdownCallout, type CalloutKind } from "./callouts";
+import { figureData, isFigure, markFigureCaption } from "./figure-source";
 import template from "../../content/book.json";
 
 export const initialBook = template.book;
@@ -17,7 +18,7 @@ export type AstNode = {
   depth?: number;
   url?: string;
   alt?: string;
-  title?: string;
+  title?: string | null;
   calloutKind?: CalloutKind;
   ordered?: boolean;
   start?: number;
@@ -36,7 +37,7 @@ export function plain(node: AstNode): string {
 }
 export function safeUrl(value: string, image = false) {
   if (/^(https?:\/\/|\/[^/]|\.\/|\.\.\/|#)/i.test(value)) return value;
-  if (image && /^data:image\/(png|jpeg|webp|gif);base64,/i.test(value))
+  if (image && /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/]+={0,2}$/i.test(value))
     return value;
   if (!image && /^(mailto:|tel:)/i.test(value)) return value;
   return "";
@@ -79,14 +80,16 @@ export function Figure({
   src,
   alt,
   caption,
+  width = 100,
 }: {
   src: string;
   alt?: string;
   caption?: ReactNode;
+  width?: number;
 }) {
   const url = safeUrl(src, true);
   return (
-    <figure>
+    <figure style={width < 100 ? { width: `${width}%`, marginInline: "auto" } : undefined}>
       {url ? (
         <img src={url} alt={alt || (typeof caption === "string" ? caption : "참고 이미지")} />
       ) : (
@@ -159,6 +162,7 @@ export function parseBook(source: string, format = "mdx") {
         });
       }
       node.children?.forEach(validate);
+      if (node.type === "paragraph") markFigureCaption(node, body);
     }
     validate(tree);
     return { tree, headings, error: "" };
@@ -177,6 +181,14 @@ export function renderBook(
   idPrefix = "",
   editText?: TextEditor,
 ): ReactNode {
+  if (isFigure(node)) {
+    const figure = figureData(node)!;
+    const field = node.attributes?.find(attr => attr.name === "caption");
+    const caption = editText && field?.position
+      ? editText(figure.caption, field.position, field.type === "markdownCaption" ? field.type : "caption")
+      : figure.caption;
+    return <Figure key={key} {...figure} alt={figure.alt || figure.caption} caption={caption} />;
+  }
   const children = node.children?.map((n, i) =>
     renderBook(n, `${key}-${i}`, idPrefix, editText),
   );
@@ -259,7 +271,7 @@ export function renderBook(
           key={key}
           src={safeUrl(node.url || "", true) || undefined}
           alt={node.alt || ""}
-          title={node.title}
+          title={node.title ?? undefined}
         />
       );
     case "table":
@@ -307,15 +319,6 @@ export function renderBook(
           >
             {children}
           </Callout>
-        );
-      if (node.name === "Figure")
-        return (
-          <Figure
-            key={key}
-            src={attributes.src || ""}
-            alt={attributes.alt || (editText ? attributes.caption : undefined)}
-            caption={editableAttribute("caption")}
-          />
         );
       return null;
     }

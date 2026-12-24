@@ -4,19 +4,24 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { calloutTypes, type CalloutKind } from "./callouts";
 
-type InsertKind = "paragraph" | CalloutKind;
+type InsertKind = "paragraph" | CalloutKind | "figure";
 type MenuProps = {
-  anchor: DOMRect;
+  anchor: DOMRect | HTMLButtonElement;
   onPick: (kind: InsertKind) => void;
   onCancel: (restoreFocus: boolean) => void;
 };
 
-const choices = [{ kind: "paragraph", label: "단락" }, ...calloutTypes] as const;
+const choices = [
+  { kind: "paragraph", label: "단락" },
+  ...calloutTypes,
+  { kind: "figure", label: "이미지" },
+] as const;
 const icons: Record<InsertKind, string> = {
   paragraph: "M19 4H9a5 5 0 0 0 0 10h2M11 4v16M16 4v16",
   tip: "M9 16c0-3-4-4-4-8a7 7 0 0 1 14 0c0 4-4 5-4 8H9Zm0 3h6m-5 3h4",
   warning: "M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3Z M12 9v5m0 3v.1",
   summary: "M4 5h16M4 10h16M4 15h16M4 20h9",
+  figure: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 17l5-5 4 4 4-5 5 6M9 8.5a1 1 0 1 0-2 0 1 1 0 1 0 2 0",
 };
 
 export default function BlockInsertMenu({ anchor, onPick, onCancel }: MenuProps) {
@@ -27,18 +32,21 @@ export default function BlockInsertMenu({ anchor, onPick, onCancel }: MenuProps)
     if (!el) return;
     // Opening or hiding a software keyboard can move the visible viewport.
     const viewport = window.visualViewport;
-    const pageTop = anchor.top + window.scrollY;
+    const scrollTop = window.scrollY;
     const place = () => {
       const left = (viewport?.offsetLeft ?? 0) + 8;
       const top = (viewport?.offsetTop ?? 0) + 8;
       const width = (viewport?.width ?? window.innerWidth) - 16;
       const height = (viewport?.height ?? window.innerHeight) - 16;
-      const caret = pageTop - window.scrollY;
-      const below = caret + anchor.height + 6;
+      // A toolbar trigger can stick to the viewport while the manuscript scrolls.
+      const button = anchor instanceof HTMLButtonElement;
+      const rect = button ? anchor.getBoundingClientRect() : anchor;
+      const caret = button ? rect.top : rect.top + scrollTop - window.scrollY;
+      const below = caret + rect.height + 6;
       const above = caret - 6;
       el.style.maxWidth = `${width}px`;
       el.style.maxHeight = `${height}px`;
-      const x = Math.min(anchor.left, left + width - el.offsetWidth);
+      const x = Math.min(rect.left, left + width - el.offsetWidth);
       const bottom = top + height - el.offsetHeight;
       const y = below <= bottom ? below : above - el.offsetHeight;
       el.style.left = `${Math.max(left, x)}px`;
@@ -60,11 +68,14 @@ export default function BlockInsertMenu({ anchor, onPick, onCancel }: MenuProps)
 
   useEffect(() => {
     function outside(event: PointerEvent) {
+      // Let the trigger's click close its own menu without reopening it.
+      if (anchor instanceof HTMLButtonElement && anchor.hasAttribute("aria-haspopup") &&
+          anchor.contains(event.target as Node)) return;
       if (!menu.current?.contains(event.target as Node)) onCancel(false);
     }
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
-  }, [onCancel]);
+  }, [anchor, onCancel]);
 
   const host = typeof document !== "undefined" && document.querySelector(".book-app.book-editor");
   if (!host) return null;
